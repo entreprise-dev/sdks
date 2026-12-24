@@ -31,9 +31,14 @@ Or in `.mcp.json`, keeping the `${ENTREPRISE_API_KEY}` placeholder literal. Neve
 }
 ```
 
-Cursor, Codex, Antigravity: `https://entreprise.dev/mcp.md`. Tools: `search_companies`, `get_company`, `get_company_signals`, `prospect_companies`, `get_company_documents`, `create_alert`, `watch_companies_bulk`, and one per other `/v1` company, watch, alert, webhook and usage route (23 in all). Arguments are type-checked: a SIREN sent as a number is refused with `-32602`.
+Cursor, Codex, Antigravity: `https://entreprise.dev/mcp.md`. Tools: `search_companies`, `get_company`, `get_company_signals`, `prospect_companies`, `get_company_documents`, `get_company_annual_accounts`, `get_association`, `search_associations`, `create_alert`, `watch_companies_bulk`, and one per other `/v1` company, watch, alert, webhook and usage route (26 tools in all). Arguments are type-checked: a SIREN sent as a number is refused with `-32602`.
 
-**TypeScript** `@entreprise-dev/sdk` (Node 18+) and **Python** `entreprise-dev` (3.10+, imported as `entreprise_dev`):
+**TypeScript** `@entreprise-dev/sdk` (Node 20+, Bun, Deno) and **Python** `entreprise-dev` (3.10+, imported as `entreprise_dev`). Use the package manager of the project; for Python, default to `uv` and run scripts with `uv run python app.py`:
+
+```bash
+pnpm add @entreprise-dev/sdk   # or npm install, bun add
+uv add entreprise-dev          # or pip install, if the project does not use uv
+```
 
 ```ts
 import { EntrepriseClient } from "@entreprise-dev/sdk";
@@ -59,6 +64,8 @@ Source: `https://github.com/entreprise-dev/sdks`. No SDK for the language: call 
 | New code | `/v1/*` |
 | Risk score, health, ratios | `/v1/companies/{siren}/signals` |
 | Litigation | `/v1/companies/{siren}/court-decisions` |
+| Detailed balance sheet and income statement lines | `/v1/companies/{siren}/accounts` |
+| Associations (RNA number, name or purpose) | `/v1/associations/{rna}`, `/v1/associations/search` |
 | Many known SIRENs | `POST /v1/companies/batch` |
 | Lead list or full extraction | `/v1/prospection/export` |
 | React to changes of known companies | `/v1/watches` (`/v1/watches/bulk` for up to 100), by webhook or email, never polling |
@@ -67,7 +74,7 @@ Source: `https://github.com/entreprise-dev/sdks`. No SDK for the language: call 
 
 `PappersClient` exists in both SDKs for the bridge. `/v2` returns 404 on `api.entreprise.dev`; never send it there. `/v2` paths below are relative to `https://compat.entreprise.dev`.
 
-Core endpoints, paths and response schemas match. Pappers-only filters we cannot apply, such as `region` or `capital_min`, return an explicit `400` error instead of being silently ignored: remove them or use a supported filter. Details: `https://entreprise.dev/docs/pappers`, `https://entreprise.dev/migration.md`.
+Core endpoints, paths and response schemas match. Filters we cannot apply, such as `region` or `capital_min`, return `400`: remove them or use a supported filter. Details: `https://entreprise.dev/docs/migration`, `https://entreprise.dev/migration.md`.
 
 ## Endpoints
 
@@ -82,6 +89,8 @@ Lookups, searches and PDFs are charged on success only: an error costs 0.
 | `GET /v1/companies/{siren}/fiche.pdf`, `/avis-sirene.pdf` | `companies:read` | 1 |
 | `GET /v1/documents/download?token=` | `companies:read` | 1, then 0 for the same filing within 15 min |
 | `POST /v1/companies/batch` `{"sirens": [...]}` (1 to 100) | `companies:read` | 1 per company found |
+| `GET /v1/companies/{siren}/accounts` | see `/openapi.json` | see `/openapi.json` |
+| `GET /v1/associations/{rna}`, `GET /v1/associations/search` | see `/openapi.json` | see `/openapi.json` |
 | `GET /v1/establishments/{siret}` | `companies:read` | 1 |
 | `GET` or `POST /v1/search` | `search:read` | 1 per page |
 | `GET` or `POST /v1/prospection/export` | `exports:read` | 1 per 100 rows started, plus the monthly row quota |
@@ -90,6 +99,7 @@ Lookups, searches and PDFs are charged on success only: an error costs 0.
 | `GET`, `POST /v1/watches`, `DELETE /v1/watches/{siren}` | any key, by email only on Free (max 3) | 0 |
 | `POST /v1/watches/bulk` `{"sirens": [...]}` (1 to 100) | any key, by email only on Free (max 3) | 0 |
 | `GET`, `POST /v1/alerts`, `DELETE /v1/alerts/{id}`, `GET /v1/alerts/{id}/deliveries` | any key, 1 email alert on Free | 0 |
+| Each webhook or email delivery, retries included | none | 0 |
 | `POST /mcp` `tools/call` | per tool | as the `/v1` route |
 | `GET /v2/entreprise`, `GET /v2/document/*` | `companies:read` | same as `/v1` |
 | `GET /v2/recherche`, `/v2/recherche-dirigeants`, `/v2/recherche-publications` | `search:read` | 1 |
@@ -99,6 +109,24 @@ Lookups, searches and PDFs are charged on success only: an error costs 0.
 `/v1` answers `{data, meta}`, except `/v1/search`: `{total, page, per_page, next_cursor, sirens, cards, facets}`.
 
 Search filters: `q` (optional), `search_mode` (`exact|prefix|typo|auto`), `naf` (NAF rev. 2 or NAF 2025 code or prefix: `62.01Z`, `62`), `naf25` (NAF 2025 only), `departments`, `postal_codes`, `communes`, `employee_bands` (INSEE codes: `11` = 10 to 19 employees), `legal_categories` (`5710` = SAS), `status` (`A|C`), `legal_entities_only`, `creation_year_min`, `creation_year_max`, `ess`, `mission`, `employer`, `hq_employer`, `facets`, `include_cards`, `page`, `per_page` (max 100), `cursor`. Exports also take `format` (`ndjson|csv|outreach_jsonl`) and `max_rows`. Lists are comma-separated in a query string, arrays in JSON. An unknown filter returns 400.
+
+The `accounts` and `associations` routes have no SDK method yet: use the MCP tools or plain HTTP. Read their parameters in `https://api.entreprise.dev/openapi.json`, do not guess them. A confidential filing is listed without its figures.
+
+## Local enrichment sources
+
+Compiled from official open data, so reading them does not depend on a live register. Check `/openapi.json` for the fields exposed today, and never infer a missing one.
+
+| Data | Source | Reading it |
+| --- | --- | --- |
+| IDCC (collective agreements) | Ministry of Labour | A company can have several |
+| TVA (VAT number) | DGFiP | Active numbers |
+| LEI | GLEIF | Comes with its registration status |
+| RGE | ADEME | Certified renovation company |
+| Qualiopi | Public list of training bodies | Certified training body |
+| Egapro | Ministry of Labour | Gender equality score and its year |
+| Bio | Agence Bio | Organic operator |
+| EPV | Entreprises du Patrimoine Vivant | Heritage label |
+| Gel des avoirs (asset freezes) | DG Trésor | A match by name is a lead to review, never a verdict |
 
 ## Alerts and watches
 
@@ -166,4 +194,4 @@ No overage billing: an exhausted quota answers 429 until the 1st of next month (
 | 500 `internal_error` | Failure on our side | Report it with `request_id` |
 | 502 `upstream_error`, 503 `service_unavailable` | Official source down or not configured | Retry with backoff, then report |
 
-The SDKs already retry 429, 502, 503 and 504: do not add a second retry loop. Batch, webhook, watch and alert creation are only retried on 429, since a gateway error may hide a charge or a write that succeeded.
+The SDKs already retry 429: do not add a second retry loop. Free lists, deletions and usage are also retried on 502, 503 and 504. Calls that can cost a credit and creations are not, since a gateway error may hide a charge or a write that succeeded.

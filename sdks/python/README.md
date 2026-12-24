@@ -2,19 +2,23 @@
 
 The official Python SDK for [Entreprise.dev](https://entreprise.dev), the French company data API: SIRENE, INPI, BODACC and court decisions behind one key.
 
-- **Sync and async.** The same methods on both clients, built on `httpx`.
-- **Typed end to end.** Filters, responses and errors, with `py.typed`. Python 3.10+.
-- **Safe by default.** Timeouts, bounded retries, no duplicate writes, no API key in errors.
+Sync and async clients share the same methods, built on `httpx`. Filters, responses and errors are typed. Requires Python 3.10 or later.
 
 ## Install
 
 ```bash
-pip install entreprise-dev  # or: uv add entreprise-dev
+uv add entreprise-dev
+```
+
+Or with pip:
+
+```bash
+pip install entreprise-dev
 ```
 
 ## Quickstart
 
-Create a key in the [dashboard](https://entreprise.dev/dashboard/cles), then:
+Create a key in the [dashboard](https://entreprise.dev/dashboard/cles) and export it as `ENTREPRISE_API_KEY`. Save this as `quickstart.py`:
 
 ```python
 import os
@@ -26,12 +30,17 @@ company = client.get_company("780129987")["data"]
 print(company["denomination"])  # RENAULT SAS
 ```
 
+```bash
+uv run python quickstart.py
+```
+
 Call `client.close()` when done, or let a context manager do it: `with EntrepriseClient(api_key) as client:`.
 
 ### Async
 
 ```python
 import asyncio
+import os
 from entreprise_dev import AsyncEntrepriseClient
 
 
@@ -47,7 +56,7 @@ asyncio.run(main())
 
 ## Migrate from Pappers
 
-Change the base URL and the key. Core endpoints, paths and response schemas match. Pappers-only filters we cannot apply, such as `region` or `capital_min`, return an explicit `400` error instead of being silently ignored: see [Pappers compatibility](https://entreprise.dev/docs/pappers) and the [migration guide](https://entreprise.dev/migration.md).
+Change the base URL and the key. Core endpoints, paths and response schemas match. Filters we cannot apply, such as `region` or `capital_min`, return `400`: see [Pappers compatibility](https://entreprise.dev/docs/migration) and the [migration guide](https://entreprise.dev/migration.md).
 
 ```diff
 - BASE_URL = "https://api.pappers.fr/v2"
@@ -71,7 +80,7 @@ Beneficial owners are not served. Entreprise.dev is independent and not affiliat
 
 ### Signals
 
-Health, public ratios, governance, workforce and compliance, computed for you.
+Health, public ratios, governance, workforce and compliance in one call.
 
 ```python
 signals = client.get_company_signals("780129987")["data"]
@@ -126,6 +135,30 @@ for document in client.get_documents("780129987")["data"]:
 Path("fiche.pdf").write_bytes(client.download_fiche_pdf("780129987"))
 ```
 
+### Annual accounts and associations
+
+These routes have no SDK method yet: call them over HTTP with the same key.
+
+```python
+import httpx
+
+response = httpx.get(
+    "https://api.entreprise.dev/v1/companies/780129987/accounts",
+    headers={"Authorization": f"Bearer {os.environ['ENTREPRISE_API_KEY']}"},
+    timeout=30,
+)
+response.raise_for_status()
+filings = response.json()["data"]
+```
+
+| Endpoint | Returns |
+| --- | --- |
+| `GET /v1/companies/{siren}/accounts` | Annual accounts filed with the INPI, line by line. A confidential filing is listed without its figures |
+| `GET /v1/associations/{rna}` | One association from the RNA register, by RNA number (`W` and 9 characters) |
+| `GET /v1/associations/search` | Associations by name or purpose |
+
+Parameters, response schemas and credits are in the [OpenAPI document](https://api.entreprise.dev/openapi.json).
+
 ### Webhooks
 
 ```python
@@ -136,11 +169,11 @@ webhook = client.create_webhook(
 client.create_watch("780129987", webhook_id=webhook["id"])
 ```
 
-Store `webhook["signing_secret"]`: it is returned once. Then [verify every signature](https://entreprise.dev/webhooks.md).
+Store `webhook["signing_secret"]`: it is returned once. Then [verify every signature](https://entreprise.dev/webhooks.md) before parsing a delivery.
 
 ### Alerts
 
-Follow a market instead of a list of companies. Filters are cumulative.
+Follow a market instead of a list of companies. A company must match every filter, and you are notified of each match. Alerts and deliveries cost 0 credits.
 
 ```python
 alert = client.create_alert(
@@ -203,11 +236,11 @@ A malformed SIREN, SIRET or API key, an invalid `timeout` or `max_retries`, or a
 EntrepriseClient(os.environ["ENTREPRISE_API_KEY"], timeout=10, max_retries=4)
 ```
 
-- `429`, `502`, `503` and `504` are retried twice by default, with jittered exponential backoff on top of `Retry-After`.
+- `429` is retried twice by default, with jittered exponential backoff on top of `Retry-After`.
 - A `Retry-After` above 30 seconds is raised at once: the monthly quota is used up.
-- `batch_companies`, `create_webhook`, `create_watch`, `watch_companies_bulk` and `create_alert` are only retried on `429`, so a gateway error never causes a duplicate charge or write.
+- Every call that can cost a credit, and every creation, is sent again only on `429`. A `502`, `503` or `504` is raised at once, so the SDK never causes a duplicate charge or write. Free lists, deletions and `account_usage` are also retried on those three.
 - `timeout` (30 seconds by default) applies to each network operation, so a long export is fine while data keeps coming.
-- Timeouts, network failures and interrupted exports raise. They are never retried silently.
+- Timeouts, network failures and interrupted exports raise. They are not retried.
 
 ## Types
 

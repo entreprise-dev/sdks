@@ -2,19 +2,20 @@
 
 The official TypeScript SDK for [Entreprise.dev](https://entreprise.dev), the French company data API: SIRENE, INPI, BODACC and court decisions behind one key.
 
-- **Zero dependencies.** Native `fetch`: Node 18+ and any runtime that has it.
-- **Typed end to end.** Filters, responses and errors.
-- **Safe by default.** Timeouts, bounded retries, no duplicate writes, no API key in errors.
+No dependencies: it uses native `fetch` on Node 20+, Bun and Deno. Filters, responses and errors are typed.
 
 ## Install
 
 ```bash
+pnpm add @entreprise-dev/sdk
 npm install @entreprise-dev/sdk
+bun add @entreprise-dev/sdk
+deno add npm:@entreprise-dev/sdk
 ```
 
 ## Quickstart
 
-Create a key in the [dashboard](https://entreprise.dev/dashboard/cles), then:
+Create a key in the [dashboard](https://entreprise.dev/dashboard/cles), export it as `ENTREPRISE_API_KEY`, then:
 
 ```ts
 import { EntrepriseClient } from "@entreprise-dev/sdk";
@@ -29,7 +30,7 @@ Keep the key on your server: never ship it in a browser bundle or a mobile app.
 
 ## Migrate from Pappers
 
-Change the base URL and the key. Core endpoints, paths and response schemas match. Pappers-only filters we cannot apply, such as `region` or `capital_min`, return an explicit `400` error instead of being silently ignored: see [Pappers compatibility](https://entreprise.dev/docs/pappers) and the [migration guide](https://entreprise.dev/migration.md).
+Change the base URL and the key. Core endpoints, paths and response schemas match. Filters we cannot apply, such as `region` or `capital_min`, return `400`: see [Pappers compatibility](https://entreprise.dev/docs/migration) and the [migration guide](https://entreprise.dev/migration.md).
 
 ```diff
 - const BASE_URL = "https://api.pappers.fr/v2";
@@ -54,7 +55,7 @@ Beneficial owners are not served. Entreprise.dev is independent and not affiliat
 
 ### Signals
 
-Health, public ratios, governance, workforce and compliance, computed for you.
+Health, public ratios, governance, workforce and compliance in one call.
 
 ```ts
 const { data: signals } = await client.getCompanySignals("780129987");
@@ -109,6 +110,27 @@ for (const { id, download_token } of documents) {
 await writeFile("fiche.pdf", await client.downloadFichePdf("780129987"));
 ```
 
+### Annual accounts and associations
+
+These routes have no SDK method yet: call them over HTTP with the same key.
+
+```ts
+const response = await fetch("https://api.entreprise.dev/v1/companies/780129987/accounts", {
+  headers: { authorization: `Bearer ${process.env.ENTREPRISE_API_KEY}` },
+  signal: AbortSignal.timeout(30_000),
+});
+if (!response.ok) throw new Error(`HTTP ${response.status}`);
+const { data: filings } = await response.json();
+```
+
+| Endpoint | Returns |
+| --- | --- |
+| `GET /v1/companies/{siren}/accounts` | Annual accounts filed with the INPI, line by line. A confidential filing is listed without its figures |
+| `GET /v1/associations/{rna}` | One association from the RNA register, by RNA number (`W` and 9 characters) |
+| `GET /v1/associations/search` | Associations by name or purpose |
+
+Parameters, response schemas and credits are in the [OpenAPI document](https://api.entreprise.dev/openapi.json).
+
 ### Webhooks
 
 ```ts
@@ -119,11 +141,25 @@ const { data: webhook } = await client.createWebhook({
 await client.createWatch({ siren: "780129987", webhook_id: webhook.id });
 ```
 
-Store `webhook.signing_secret`: it is returned once. Then [verify every signature](https://entreprise.dev/webhooks.md).
+Store `webhook.signing_secret`: it is returned once. Verify the HMAC-SHA256 signature on the raw body, before parsing the JSON:
+
+```ts
+import { createHmac, timingSafeEqual } from "node:crypto";
+
+export function isSigned(rawBody: Uint8Array, header: string, secret: string, toleranceSeconds = 300): boolean {
+  const [, timestamp, signature] = /^t=(\d+),v1=([0-9a-f]{64})$/.exec(header) ?? [];
+  if (!timestamp || !signature) return false;
+  if (Math.abs(Date.now() / 1000 - Number(timestamp)) > toleranceSeconds) return false;
+  const expected = createHmac("sha256", secret).update(`${timestamp}.`).update(rawBody).digest();
+  return timingSafeEqual(expected, Buffer.from(signature, "hex"));
+}
+```
+
+Pass the `x-entreprise-signature` header and the full secret, `whsec_` included. A delivery can arrive twice: ignore an `x-entreprise-delivery` already handled. See the [webhook reference](https://entreprise.dev/webhooks.md).
 
 ### Alerts
 
-Follow a market instead of a list of companies. Filters are cumulative.
+Follow a market instead of a list of companies. A company must match every filter, and you are notified of each match. Alerts and deliveries cost 0 credits.
 
 ```ts
 const { data: alert } = await client.createAlert({
@@ -186,11 +222,11 @@ A malformed SIREN, SIRET or API key, an invalid `timeoutMs` or `maxRetries`, or 
 new EntrepriseClient({ apiKey: process.env.ENTREPRISE_API_KEY!, timeoutMs: 10_000, maxRetries: 4 });
 ```
 
-- `429`, `502`, `503` and `504` are retried twice by default, with jittered exponential backoff on top of `Retry-After`.
+- `429` is retried twice by default, with jittered exponential backoff on top of `Retry-After`.
 - A `Retry-After` above 30 seconds is raised at once: the monthly quota is used up.
-- `batchCompanies`, `createWebhook`, `createWatch`, `watchCompaniesBulk` and `createAlert` are only retried on `429`, so a gateway error never causes a duplicate charge or write.
+- Every call that can cost a credit, and every creation, is sent again only on `429`. A `502`, `503` or `504` is raised at once, so the SDK never causes a duplicate charge or write. Free lists, deletions and `accountUsage` are also retried on those three.
 - `timeoutMs` (30 000 by default) bounds the wait for headers, then for the body, or for each chunk of an export.
-- Timeouts, network failures and interrupted exports throw. They are never retried silently.
+- Timeouts, network failures and interrupted exports throw. They are not retried.
 
 ## Types
 

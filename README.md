@@ -1,13 +1,13 @@
 # Entreprise.dev SDKs, Agent Skill & Claude Code Plugin
 
-Official developer packages for **[entreprise.dev](https://entreprise.dev)**, the unified French company data API (INSEE SIRENE, INPI RNE, BODACC, Judilibre) with a drop-in Pappers v2 compatibility bridge and a remote MCP server.
+Official developer packages for **[entreprise.dev](https://entreprise.dev)**, the unified French company data API (INSEE SIRENE, INPI RNE, BODACC, BCE ratios, annual accounts, RNA WALDEC, Judilibre, enrichment pack) with a drop-in Pappers v2 compatibility bridge and a remote MCP server.
 
 ## Packages
 
 | Package | Path | Registry / Install |
 | --- | --- | --- |
-| **TypeScript / Node 18+ SDK** | [`sdks/typescript`](sdks/typescript) | `@entreprise-dev/sdk` (zero runtime dependencies) |
-| **Python 3.10+ SDK (sync & async)** | [`sdks/python`](sdks/python) | `entreprise-dev` (`import entreprise_dev`) |
+| **TypeScript / Node 20+ SDK** | [`sdks/typescript`](sdks/typescript) | `pnpm add @entreprise-dev/sdk` (`npm` / `bun`, zero runtime dependencies) |
+| **Python 3.10+ SDK (sync & async)** | [`sdks/python`](sdks/python) | `uv add entreprise-dev` (`import entreprise_dev`) |
 | **Agent Skill (`SKILL.md`)** | [`skills/entreprise-dev`](skills/entreprise-dev) | Compatible with Claude Code, Codex, Cursor, Antigravity |
 | **Claude Code Plugin** | [`plugins/claude-entreprise-dev`](plugins/claude-entreprise-dev) | `claude plugin marketplace add entreprise-dev/sdks && claude plugin install entreprise-dev@entreprise-dev` |
 
@@ -15,7 +15,7 @@ Official developer packages for **[entreprise.dev](https://entreprise.dev)**, th
 
 - **Native `/v1` API**: `https://api.entreprise.dev/v1` ([OpenAPI](https://api.entreprise.dev/openapi.json))
 - **Pappers v2 Compatible Bridge**: `https://compat.entreprise.dev/v2` *(independent service, not affiliated with Pappers)*
-- **Remote MCP Server (23 tools, OAuth 2.1 + PKCE, ChatGPT & Claude Apps)**: `https://api.entreprise.dev/mcp`
+- **Remote MCP Server (26 tools, OAuth 2.1 + PKCE, ChatGPT & Claude Apps)**: `https://api.entreprise.dev/mcp`
 - **LLM Documentation Index**: `https://entreprise.dev/llms.txt`
 
 ## Quick Start

@@ -14,7 +14,7 @@
   "keywords": ["siren", "siret", "sirene", "insee", "inpi", "bodacc", "judilibre", "pappers", "kyb", "company-data", "france", "sdk"],
   "type": "module",
   "sideEffects": false,
-  "engines": { "node": ">=18" },
+  "engines": { "node": ">=20" },
   "files": ["dist", "README.md", "LICENSE"],
   "types": "./dist/index.d.ts",
   "exports": {
