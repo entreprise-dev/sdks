@@ -1,0 +1,14 @@
+{
+  "name": "entreprise-dev",
+  "description": "Official Entreprise.dev plugins for French company data.",
+  "owner": { "name": "Entreprise.dev", "url": "https://entreprise.dev" },
+  "plugins": [
+    {
+      "name": "entreprise-dev",
+      "source": "./",
+      "description": "Skill and remote MCP server for French company data (SIRENE, INPI, BODACC, Judilibre).",
+      "category": "data",
+      "homepage": "https://entreprise.dev/mcp.md"
+    }
+  ]
+}

@@ -1,0 +1,17 @@
+{
+  "name": "entreprise-dev",
+  "version": "2.1.0",
+  "description": "French company data for coding agents: SIREN/SIRET lookup, signals, INPI filings, BODACC, court decisions, B2B prospection, webhooks and Pappers API migration.",
+  "author": { "name": "Entreprise.dev", "url": "https://entreprise.dev" },
+  "homepage": "https://entreprise.dev/mcp.md",
+  "repository": "https://github.com/entreprise-dev/sdks",
+  "keywords": ["siren", "siret", "sirene", "inpi", "bodacc", "judilibre", "pappers", "prospection", "mcp"],
+  "skills": ["./skills/entreprise-dev"],
+  "mcpServers": {
+    "entreprise": {
+      "type": "http",
+      "url": "https://api.entreprise.dev/mcp",
+      "headers": { "Authorization": "Bearer ${ENTREPRISE_API_KEY}" }
+    }
+  }
+}

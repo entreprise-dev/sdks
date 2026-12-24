@@ -1,0 +1,681 @@
+import asyncio
+import inspect
+import json
+import socket
+import traceback
+from datetime import datetime, timedelta, timezone
+from email.utils import format_datetime
+
+import httpx
+import pytest
+from typing_extensions import assert_type
+
+from entreprise_dev import (
+    AsyncEntrepriseClient,
+    AsyncPappersClient,
+    AuthenticationError,
+    EntrepriseClient,
+    EntrepriseError,
+    NotFoundError,
+    PappersClient,
+    RateLimitError,
+)
+from entreprise_dev.types import (
+    CompanySignals,
+    CourtDecisionsPage,
+    PappersDirigeant,
+    PappersPage,
+    PappersPublication,
+    PappersPublicationCompany,
+)
+
+SIREN = "780129987"
+SIRET = "78012998703591"
+ALERT = {
+    "name": "Insolvencies in Paris",
+    "event_types": ["procedure_collective"],
+    "departements": ["75"],
+    "channel_type": "email",
+    "email_to": "a@b.fr",
+}
+OK = {"data": {}, "meta": {}}
+
+
+class Server:
+    """Replays replies in order, repeating the last one."""
+
+    def __init__(self, *replies):
+        self.replies = replies
+        self.requests = []
+
+    def __call__(self, request):
+        self.requests.append(request)
+        reply = self.replies[min(len(self.requests), len(self.replies)) - 1]
+        if isinstance(reply, Exception):
+            raise reply
+        return reply()
+
+
+def reply(status=200, body=OK, **headers):
+    headers = {name.replace("_", "-"): value for name, value in headers.items()}
+    return lambda: httpx.Response(status, json=body, headers=headers)
+
+
+def v1_error(status, code, **headers):
+    return reply(status, {"error": {"code": code, "message": f"m:{code}", "request_id": "req_1"}}, **headers)
+
+
+class Chunks(httpx.SyncByteStream, httpx.AsyncByteStream):
+    def __init__(self, chunks, error=None):
+        self.chunks, self.error, self.closed = chunks, error, False
+
+    def __iter__(self):
+        yield from self.chunks
+        if self.error:
+            raise self.error
+
+    async def __aiter__(self):
+        for chunk in self:
+            yield chunk
+
+    def close(self):
+        self.closed = True
+
+    async def aclose(self):
+        self.closed = True
+
+
+def runner(mode, client_class, async_client_class):
+    """Runs one method on a fresh client; exports are drained to a list."""
+
+    async def run_async(server, method, *args, options=None, **kwargs):
+        transport = httpx.MockTransport(server)
+        async with async_client_class("ent_test", transport=transport, **(options or {})) as client:
+            result = getattr(client, method)(*args, **kwargs)
+            return [row async for row in result] if inspect.isasyncgen(result) else await result
+
+    def run_sync(server, method, *args, options=None, **kwargs):
+        with client_class("ent_test", transport=httpx.MockTransport(server), **(options or {})) as client:
+            result = getattr(client, method)(*args, **kwargs)
+            return list(result) if inspect.isgenerator(result) else result
+
+    return run_sync if mode == "sync" else lambda *args, **kwargs: asyncio.run(run_async(*args, **kwargs))
+
+
+@pytest.fixture(params=["sync", "async"])
+def mode(request):
+    return request.param
+
+
+@pytest.fixture
+def call(mode):
+    return runner(mode, EntrepriseClient, AsyncEntrepriseClient)
+
+
+@pytest.fixture
+def call_v2(mode):
+    return runner(mode, PappersClient, AsyncPappersClient)
+
+
+@pytest.fixture(autouse=True)
+def sleeps(monkeypatch):
+    delays = []
+
+    async def async_sleep(delay):
+        delays.append(delay)
+
+    monkeypatch.setattr("entreprise_dev._transport.time.sleep", delays.append)
+    monkeypatch.setattr("entreprise_dev._transport.asyncio.sleep", async_sleep)
+    return delays
+
+
+@pytest.mark.parametrize(
+    ("method", "args", "kwargs", "expected", "body"),
+    [
+        ("get_company", [SIREN], {}, f"GET /v1/companies/{SIREN}", None),
+        ("get_company", [SIREN], {"live": True}, f"GET /v1/companies/{SIREN}?live=true", None),
+        ("get_establishment", [SIRET], {}, f"GET /v1/establishments/{SIRET}", None),
+        ("search", [], {"q": "a&b"}, "GET /v1/search?q=a%26b", None),
+        (
+            "search",
+            [],
+            {"naf": ["62.01Z", "62.02A"], "ess": False, "facets": True, "cursor": "a+b="},
+            "GET /v1/search?naf=62.01Z%2C62.02A&ess=false&facets=true&cursor=a%2Bb%3D",
+            None,
+        ),
+        ("batch_companies", [[SIREN]], {}, "POST /v1/companies/batch", {"sirens": [SIREN]}),
+        ("get_directors", [SIREN], {}, f"GET /v1/companies/{SIREN}/directors", None),
+        ("get_financials", [SIREN], {}, f"GET /v1/companies/{SIREN}/financials", None),
+        ("get_bodacc", [SIREN], {}, f"GET /v1/companies/{SIREN}/bodacc", None),
+        ("get_company_signals", [SIREN], {}, f"GET /v1/companies/{SIREN}/signals?live=true", None),
+        ("get_company_signals", [SIREN], {"live": False}, f"GET /v1/companies/{SIREN}/signals?live=false", None),
+        (
+            "get_court_decisions",
+            [SIREN],
+            {},
+            f"GET /v1/companies/{SIREN}/court-decisions?page=0&page_size=10",
+            None,
+        ),
+        (
+            "get_court_decisions",
+            [SIREN],
+            {"page": 2, "page_size": 50},
+            f"GET /v1/companies/{SIREN}/court-decisions?page=2&page_size=50",
+            None,
+        ),
+        ("get_documents", [SIREN], {}, f"GET /v1/companies/{SIREN}/documents", None),
+        ("list_webhooks", [], {}, "GET /v1/webhooks", None),
+        ("delete_webhook", ["../api-keys/1"], {}, "DELETE /v1/webhooks/..%2Fapi-keys%2F1", None),
+        ("list_watches", [], {}, "GET /v1/watches", None),
+        (
+            "create_watch",
+            [SIREN],
+            {"webhook_id": "1"},
+            "POST /v1/watches",
+            {"siren": SIREN, "webhook_id": "1"},
+        ),
+        (
+            "create_watch",
+            [SIREN],
+            {"email_to": "a@b.fr"},
+            "POST /v1/watches",
+            {"siren": SIREN, "email_to": "a@b.fr"},
+        ),
+        (
+            "watch_companies_bulk",
+            [[SIREN]],
+            {"webhook_id": "1", "email_to": "a@b.fr"},
+            "POST /v1/watches/bulk",
+            {"sirens": [SIREN], "webhook_id": "1", "email_to": "a@b.fr"},
+        ),
+        ("list_alerts", [], {}, "GET /v1/alerts", None),
+        ("create_alert", [], ALERT, "POST /v1/alerts", ALERT),
+        ("delete_alert", ["../webhooks/1"], {}, "DELETE /v1/alerts/..%2Fwebhooks%2F1", None),
+        ("list_alert_deliveries", ["alr_1"], {}, "GET /v1/alerts/alr_1/deliveries", None),
+        ("delete_watch", [SIREN], {}, f"DELETE /v1/watches/{SIREN}", None),
+        (
+            "create_webhook",
+            ["https://a.test"],
+            {"event_types": ["company.ceased"]},
+            "POST /v1/webhooks",
+            {"url": "https://a.test", "event_types": ["company.ceased"]},
+        ),
+        ("account_usage", [], {}, "GET /v1/account/usage", None),
+    ],
+)
+def test_v1_routes(call, method, args, kwargs, expected, body):
+    server = Server(reply())
+    assert call(server, method, *args, **kwargs) == OK
+    [request] = server.requests
+    assert f"{request.method} {request.url.raw_path.decode()}" == expected
+    assert request.url.host == "api.entreprise.dev"
+    assert request.headers["authorization"] == "Bearer ent_test"
+    assert (json.loads(request.content) if request.content else None) == body
+
+
+@pytest.mark.parametrize(
+    ("method", "argument"),
+    [
+        ("get_company", "../webhooks"),
+        ("get_establishment", SIREN),
+        ("batch_companies", [SIREN, "1"]),
+        ("create_watch", "1"),
+        ("delete_watch", "1"),
+        ("watch_companies_bulk", [SIREN, "1"]),
+        ("get_company_signals", "1"),
+        ("get_court_decisions", "1"),
+        ("download_fiche_pdf", "1"),
+        ("download_avis_sirene_pdf", "1"),
+    ],
+)
+def test_malformed_identifiers_never_reach_the_network(call, method, argument):
+    server = Server(reply())
+    with pytest.raises(ValueError):
+        call(server, method, argument)
+    assert server.requests == []
+
+
+@pytest.mark.parametrize(
+    ("status", "error_type"),
+    [(401, AuthenticationError), (403, EntrepriseError), (404, NotFoundError), (500, EntrepriseError)],
+)
+def test_errors_are_typed_and_not_retried(call, status, error_type):
+    server = Server(v1_error(status, "some_code"))
+    with pytest.raises(EntrepriseError) as caught:
+        call(server, "get_company", SIREN)
+    error = caught.value
+    assert type(error) is error_type
+    assert (error.status, error.code, str(error), error.request_id) == (status, "some_code", "m:some_code", "req_1")
+    assert len(server.requests) == 1
+
+
+def test_non_json_error_keeps_status_and_header_request_id(call):
+    server = Server(lambda: httpx.Response(502, text="<html>", headers={"x-request-id": "req_h"}))
+    with pytest.raises(EntrepriseError) as caught:
+        call(server, "account_usage", options={"max_retries": 0})
+    assert (caught.value.status, caught.value.code, caught.value.request_id) == (502, "http_502", "req_h")
+
+
+@pytest.mark.parametrize("status", [429, 502, 503, 504])
+def test_retry_waits_for_retry_after_with_jitter(call, sleeps, status):
+    server = Server(v1_error(status, "busy", retry_after="2"), reply())
+    assert call(server, "account_usage") == OK
+    assert len(server.requests) == 2
+    assert 2 <= sleeps[0] <= 2.5
+
+
+def test_retries_are_bounded(call, sleeps):
+    server = Server(v1_error(429, "rate_limited"))
+    with pytest.raises(RateLimitError):
+        call(server, "account_usage", options={"max_retries": 3})
+    assert len(server.requests) == 4
+    assert all(delay <= limit for delay, limit in zip(sleeps, [0.5, 1, 2], strict=True))
+
+
+@pytest.mark.parametrize("as_date", [False, True])
+def test_long_retry_after_is_raised_immediately(call, as_date):
+    in_one_hour = datetime.now(timezone.utc) + timedelta(hours=1)
+    header = format_datetime(in_one_hour, usegmt=True) if as_date else "3600"
+    server = Server(v1_error(429, "quota_exceeded", retry_after=header))
+    with pytest.raises(RateLimitError) as caught:
+        call(server, "account_usage")
+    assert caught.value.retry_after == pytest.approx(3600, abs=5)
+    assert len(server.requests) == 1
+
+
+unsafe_posts = pytest.mark.parametrize(
+    ("method", "args", "kwargs"),
+    [
+        ("get_company", [SIREN], {}),
+        ("search", [], {"q": "renault"}),
+        ("create_webhook", ["https://a.test"], {}),
+        ("batch_companies", [[SIREN]], {}),
+        ("create_watch", [SIREN], {}),
+        ("watch_companies_bulk", [[SIREN]], {}),
+        ("create_alert", [], ALERT),
+    ],
+)
+
+
+@unsafe_posts
+@pytest.mark.parametrize("status", [502, 503, 504])
+def test_unsafe_posts_are_not_replayed_on_gateway_errors(call, status, method, args, kwargs):
+    server = Server(v1_error(status, "unavailable"), reply())
+    with pytest.raises(EntrepriseError) as caught:
+        call(server, method, *args, **kwargs)
+    assert caught.value.status == status
+    assert len(server.requests) == 1
+
+
+@unsafe_posts
+def test_unsafe_posts_are_replayed_on_429_which_is_refused_before_any_write_or_charge(call, method, args, kwargs):
+    server = Server(v1_error(429, "rate_limit_exceeded", retry_after="0"), reply())
+    assert call(server, method, *args, **kwargs) == OK
+    assert len(server.requests) == 2
+
+
+@pytest.mark.parametrize("name", ["api_token", "api_key", "api-key", "API_Token", "Api_Key"])
+def test_credentials_in_query_parameters_are_refused_without_being_quoted(call, call_v2, name):
+    server = Server(reply())
+    for run, method in [
+        (call_v2, "entreprise"),
+        (call_v2, "recherche"),
+        (call, "search"),
+        (call, "iter_prospection_export"),
+    ]:
+        with pytest.raises(ValueError) as caught:
+            run(server, method, **{name: "do_not_leak"})
+        assert "do_not_leak" not in str(caught.value)
+    assert server.requests == []
+
+
+@pytest.mark.parametrize("client_class", [EntrepriseClient, AsyncEntrepriseClient, PappersClient, AsyncPappersClient])
+def test_invalid_timeouts_and_retry_counts_are_refused(client_class):
+    invalid = {
+        "timeout": [float("inf"), float("nan"), -1, 0, True, None, "10"],
+        "max_retries": [float("inf"), float("nan"), -1, 1.5, True, None, "2"],
+    }
+    for option, values in invalid.items():
+        for value in values:
+            with pytest.raises(ValueError, match=option):
+                client_class("ent_test", **{option: value})
+    client_class("ent_test", timeout=1.5, max_retries=0)
+
+
+@pytest.mark.parametrize("client_class", [EntrepriseClient, AsyncEntrepriseClient, PappersClient, AsyncPappersClient])
+@pytest.mark.parametrize("api_key", ["", "ent_test\n", "ent_tést", None])
+def test_malformed_api_key_is_refused_without_being_quoted(client_class, api_key):
+    with pytest.raises(ValueError) as caught:
+        client_class(api_key)
+    assert "ent_t" not in str(caught.value)
+
+
+@pytest.mark.parametrize("failure", [v1_error(401, "unauthorized"), httpx.ConnectError("down")])
+def test_api_key_never_appears_in_repr_or_errors(failure):
+    api_key = "ent_test_do_not_leak"
+    with EntrepriseClient(api_key, transport=httpx.MockTransport(Server(failure))) as client:
+        with pytest.raises(EntrepriseError) as caught:
+            client.account_usage()
+        assert api_key not in repr(client) + repr(caught.value) + repr(vars(caught.value))
+    assert api_key not in "".join(traceback.format_exception(caught.value))
+
+
+def test_stalled_server_times_out(mode):
+    with socket.create_server(("127.0.0.1", 0)) as listener:
+        options = {"base_url": f"http://127.0.0.1:{listener.getsockname()[1]}/v1", "timeout": 0.05, "transport": None}
+
+        async def run_async():
+            async with AsyncEntrepriseClient("ent_test", **options) as client:
+                await client.account_usage()
+
+        with pytest.raises(EntrepriseError) as caught:
+            if mode == "async":
+                asyncio.run(run_async())
+            else:
+                EntrepriseClient("ent_test", **options).account_usage()
+    assert caught.value.code == "timeout"
+
+
+@pytest.mark.parametrize(
+    ("raised", "code"), [(httpx.ReadTimeout("slow"), "timeout"), (httpx.ConnectError("down"), "network_error")]
+)
+def test_network_failures_are_typed(call, raised, code):
+    with pytest.raises(EntrepriseError) as caught:
+        call(Server(raised), "account_usage")
+    assert (caught.value.status, caught.value.code) == (None, code)
+
+
+def test_invalid_json_success_is_typed(call):
+    with pytest.raises(EntrepriseError) as caught:
+        call(Server(lambda: httpx.Response(200, text='{"signing_secret": "abc')), "account_usage")
+    assert caught.value.code == "invalid_response"
+    assert caught.value.__cause__ is None
+
+
+def test_export_decodes_rows_across_arbitrary_chunks(call):
+    payload = '{"siren":"1","name":"Été\u2028"}\n\n{"siren":"2"}\r\n{"siren":"3"}'.encode()
+    stream = Chunks([bytes([byte]) for byte in payload])
+    server = Server(lambda: httpx.Response(200, stream=stream))
+    rows = call(server, "iter_prospection_export", departments=["75"])
+    assert rows == [{"siren": "1", "name": "Été\u2028"}, {"siren": "2"}, {"siren": "3"}]
+    assert server.requests[0].url.raw_path == b"/v1/prospection/export?departments=75&format=ndjson"
+    assert stream.closed
+
+
+def test_outreach_export_asks_for_the_cnil_format(call):
+    server = Server(lambda: httpx.Response(200, content=b'{"siren":"1","company_name":"ACME"}\n'))
+    assert call(server, "iter_outreach_export", departments=["75"], max_rows=5) == [
+        {"siren": "1", "company_name": "ACME"}
+    ]
+    assert server.requests[0].url.raw_path == b"/v1/prospection/export?departments=75&max_rows=5&format=outreach_jsonl"
+
+
+@pytest.mark.parametrize(
+    ("stream", "code"),
+    [
+        (Chunks([b'{"siren":"1"}\n'], httpx.RemoteProtocolError("cut")), "network_error"),
+        (Chunks([b'{"siren":\n']), "invalid_response"),
+    ],
+)
+def test_broken_export_raises(call, stream, code):
+    with pytest.raises(EntrepriseError) as caught:
+        call(Server(lambda: httpx.Response(200, stream=stream)), "iter_prospection_export")
+    assert caught.value.code == code
+    assert stream.closed
+
+
+def test_export_retries_429_then_maps_api_errors_and_never_replays_503(call):
+    server = Server(v1_error(429, "rate_limited", retry_after="0"), v1_error(401, "unauthorized"))
+    with pytest.raises(AuthenticationError):
+        call(server, "iter_prospection_export")
+    assert len(server.requests) == 2
+
+    gateway = Server(v1_error(503, "unavailable"), reply())
+    with pytest.raises(EntrepriseError) as caught:
+        call(gateway, "iter_prospection_export")
+    assert caught.value.status == 503
+    assert len(gateway.requests) == 1
+
+
+def test_export_is_lazy_and_closes_early():
+    stream = Chunks([b'{"siren":"1"}\n'], AssertionError("read too far"))
+    server = Server(lambda: httpx.Response(200, stream=stream))
+    with EntrepriseClient("ent_test", transport=httpx.MockTransport(server)) as client:
+        rows = client.iter_prospection_export()
+        assert next(rows) == {"siren": "1"}
+        rows.close()
+    assert stream.closed
+
+
+def test_pappers_host_auth_and_siret(call_v2):
+    company = {"siren": SIREN, "etablissement": {"siret": SIRET}, "finances": None}
+    server = Server(reply(206, company))
+    assert call_v2(server, "entreprise", siren="552081317", siret=SIRET) == company
+    [request] = server.requests
+    assert str(request.url) == f"https://compat.entreprise.dev/v2/entreprise?siren=552081317&siret={SIRET}"
+    assert request.headers["api-key"] == "ent_test"
+    assert "authorization" not in request.headers
+
+
+def test_pappers_recherche_cursor_and_type_drift(call_v2):
+    results = [{"siren": SIREN, "entreprise_cessee": 0}]
+    first, last = {"resultats": results, "total": 2, "curseurSuivant": "c+2="}, {"resultats": results, "total": 2}
+    server = Server(reply(200, first), reply(200, last))
+    page = call_v2(server, "recherche", q="renault", curseur="*", par_curseur=1)
+    assert page["resultats"][0]["entreprise_cessee"] == 0
+    assert call_v2(server, "recherche", q="renault", curseur=page["curseurSuivant"], par_curseur=1) == last
+    assert server.requests[1].url.params["curseur"] == "c+2="
+
+
+PDF = b"%PDF\xff\x00"
+
+
+def pdf_reply():
+    return httpx.Response(200, content=PDF, headers={"content-type": "application/pdf"})
+
+
+def test_pappers_suggestions_and_jetons(call_v2):
+    suggestions = {"resultats_nom_entreprise": [{"siren": SIREN}]}
+    jetons = {"jetons_abonnement": 10, "jetons_abonnement_utilises": 2, "jetons_pay_as_you_go_restants": 0}
+    server = Server(reply(200, suggestions), reply(200, jetons))
+    assert call_v2(server, "suggestions", "renault", longueur=5) == suggestions
+    assert call_v2(server, "suivi_jetons") == jetons
+    assert [request.url.raw_path.decode() for request in server.requests] == [
+        "/v2/suggestions?q=renault&longueur=5",
+        "/v2/suivi-jetons",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("method", "argument", "options", "expected"),
+    [
+        ("document_statuts", SIREN, {}, f"statuts?siren={SIREN}"),
+        ("document_comptes_annuels", SIREN, {}, f"comptes-annuels?siren={SIREN}"),
+        ("document_comptes_annuels", SIREN, {"annee": 2024}, f"comptes-annuels?siren={SIREN}&annee=2024"),
+        ("document_telechargement", "a.b+c", {}, "telechargement?token=a.b%2Bc"),
+        ("extrait_pappers", SIREN, {}, f"extrait_pappers?siren={SIREN}"),
+        ("extrait_inpi", SIREN, {}, f"extrait_inpi?siren={SIREN}"),
+        ("avis_situation_insee", SIREN, {}, f"avis_situation_insee?siren={SIREN}"),
+    ],
+)
+def test_pappers_pdfs(call_v2, method, argument, options, expected):
+    server = Server(pdf_reply, reply(404, {"statusCode": 404, "error": "Not Found", "message": "Introuvable"}))
+    assert call_v2(server, method, argument, **options) == PDF
+    assert server.requests[0].url.raw_path.decode() == f"/v2/document/{expected}"
+    assert server.requests[0].headers["accept"] == "application/pdf"
+    with pytest.raises(NotFoundError, match="Introuvable"):
+        call_v2(server, method, argument, **options)
+
+
+def test_pappers_flat_errors_and_no_redirect(call_v2):
+    server = Server(
+        reply(404, {"statusCode": 404, "error": "Not Found", "message": "Introuvable"}),
+        lambda: httpx.Response(302, headers={"location": "https://other.test"}),
+    )
+    with pytest.raises(NotFoundError, match="Introuvable") as caught:
+        call_v2(server, "entreprise", siren="999999998")
+    assert caught.value.code == "Not Found"
+    with pytest.raises(EntrepriseError) as redirected:
+        call_v2(server, "suivi_jetons")
+    assert redirected.value.status == 302
+    assert len(server.requests) == 2
+
+
+SIGNALS: CompanySignals = {
+    "siren": "780129987",
+    "health": {
+        "status": "active",
+        "age_years": 70,
+        "has_collective_procedure": False,
+        "collective_procedures_count": 0,
+        "latest_collective_date": None,
+        "latest_collective_nature": None,
+        "bodacc_notices_count": 12,
+    },
+    "financials": {
+        "latest_fiscal_year": 2024,
+        "public_years_count": 2,
+        "confidential_years_count": 0,
+        "revenue_eur": 1_200_000.5,
+        "net_income_eur": 60_000,
+        "revenue_growth_yoy_pct": 20.01,
+        "net_margin_pct": 5,
+        "is_profitable": True,
+        "accounts_confidential": False,
+    },
+    "governance": {
+        "is_legal_entity": True,
+        "directors_count": 3,
+        "has_recent_director_change_12m": False,
+        "latest_director_appointment": "2021-05-04",
+        "capital_eur": 37_000,
+    },
+    "workforce": {
+        "is_employer": True,
+        "employee_band": "53",
+        "employees_min": 10_000,
+        "employees_max": None,
+        "establishments_count": 9,
+    },
+    "compliance": {
+        "is_diffusible": True,
+        "commercial_opt_out": None,
+        "tva_number": "FR66780129987",
+        "is_ess": False,
+        "is_societe_a_mission": None,
+        "conventions_collectives_count": 1,
+    },
+    "documents": {
+        "total_public_documents": 4,
+        "has_statuts": True,
+        "has_annual_accounts": True,
+        "latest_filing_date": "2025-06-30",
+    },
+    "freshness": {
+        "corpus_generation": "202612",
+        "corpus_date": "2026-12-01",
+        "enriched_at": None,
+        "stale": False,
+        "partial": False,
+    },
+}
+DECISIONS: CourtDecisionsPage = {
+    "total": 1,
+    "page": 0,
+    "page_size": 10,
+    "query_used": '"RENAULT SAS"',
+    "decisions": [
+        {
+            "id": "5fca",
+            "jurisdiction": "cc",
+            "chamber": "soc",
+            "number": "19-10.001",
+            "ecli": None,
+            "decision_date": "2020-12-02",
+            "solution": "rejet",
+            "publication": ["b"],
+            "summary": None,
+            "themes": ["contrat"],
+            "url": "https://www.courdecassation.fr/decision/5fca",
+        }
+    ],
+}
+
+
+@pytest.mark.parametrize(("method", "data"), [("get_company_signals", SIGNALS), ("get_court_decisions", DECISIONS)])
+def test_intelligence_payloads(call, method, data):
+    assert call(Server(reply(200, {"data": data, "meta": {}})), method, SIREN)["data"] == data
+
+
+def test_intelligence_types():
+    server = Server(reply(200, {"data": SIGNALS, "meta": {}}), reply(200, {"data": DECISIONS, "meta": {}}))
+    with EntrepriseClient("ent_test", transport=httpx.MockTransport(server)) as client:
+        signals = assert_type(client.get_company_signals(SIREN)["data"], CompanySignals)
+        assert assert_type(signals["financials"]["revenue_growth_yoy_pct"], float | None) == 20.01
+        rulings = assert_type(client.get_court_decisions(SIREN)["data"], CourtDecisionsPage)
+        assert assert_type(rulings["decisions"][0]["themes"], list[str]) == ["contrat"]
+
+
+@pytest.mark.parametrize(
+    ("method", "argument", "path"),
+    [
+        ("download_fiche_pdf", SIREN, f"companies/{SIREN}/fiche.pdf"),
+        ("download_avis_sirene_pdf", SIREN, f"companies/{SIREN}/avis-sirene.pdf"),
+        ("download_document", "a.b+c", "documents/download?token=a.b%2Bc"),
+    ],
+)
+def test_v1_pdfs(call, method, argument, path):
+    server = Server(pdf_reply, v1_error(404, "not_found"))
+    assert call(server, method, argument) == PDF
+    assert server.requests[0].url.raw_path.decode() == f"/v1/{path}"
+    assert server.requests[0].headers["accept"] == "application/pdf"
+    with pytest.raises(NotFoundError):
+        call(server, method, argument)
+
+
+def test_pappers_directors_and_publications():
+    directors: PappersPage[PappersDirigeant] = {
+        "resultats": [{"nom": "DUPONT", "personne_morale": False, "entreprise": {"siren": SIREN}}],
+        "total": 1,
+        "page": 1,
+    }
+    publications: PappersPage[PappersPublication] = {
+        "resultats": [
+            {
+                "siren": SIREN,
+                "nom_entreprise": "RENAULT SAS",
+                "entreprises": [
+                    {"siren": SIREN, "nom_entreprise": "RENAULT SAS"},
+                    {"siren": "552081317", "nom_entreprise": None},
+                ],
+                "type": "collective",
+                "date": "2025-02-03",
+                "contenu": None,
+            }
+        ],
+        "total": 1,
+        "page": 2,
+    }
+    server = Server(reply(200, directors), reply(200, publications))
+    with PappersClient("ent_test", transport=httpx.MockTransport(server)) as pappers:
+        found = pappers.search_directors(q="a&b", nom_dirigeant="dupont", prenom_dirigeant="zoé")
+        assert assert_type(found, PappersPage[PappersDirigeant]) == directors
+        notices = pappers.search_publications(
+            q="vente",
+            siren=SIREN,
+            type_publication="collective",
+            date_publication_min="2025-01-01",
+            date_publication_max="2025-12-31",
+            page=2,
+            par_page=5,
+        )
+        assert assert_type(notices, PappersPage[PappersPublication]) == publications
+        notice = notices["resultats"][0]
+        assert (notice.get("siren"), notice.get("nom_entreprise")) == (SIREN, "RENAULT SAS")
+        companies: list[PappersPublicationCompany] = notice.get("entreprises") or []
+        assert [company["siren"] for company in companies] == [SIREN, "552081317"]
+    assert [request.url.raw_path.decode() for request in server.requests] == [
+        "/v2/recherche-dirigeants?q=a%26b&nom_dirigeant=dupont&prenom_dirigeant=zo%C3%A9",
+        f"/v2/recherche-publications?q=vente&siren={SIREN}&type_publication=collective&date_publication_min=2025-01-01"
+        + "&date_publication_max=2025-12-31&page=2&par_page=5",
+    ]

@@ -1,0 +1,645 @@
+type Nullable<T> = { [K in keyof T]?: T[K] | null };
+
+export interface ResponseMeta {
+  request_id?: string;
+  /** Version of the corpus that answered. */
+  generation_id?: string | null;
+  latency_ms?: number;
+  /** True when a live source missed its time budget. */
+  partial?: boolean;
+  provenance?: ProvenanceClaim[];
+  [field: string]: unknown;
+}
+
+/** Which official source a section of the response came from. */
+export interface ProvenanceClaim {
+  section: string;
+  source: string;
+  source_url: string | null;
+  collected_at: string;
+}
+
+export interface ApiResponse<T> {
+  data: T;
+  meta: ResponseMeta;
+}
+
+export interface GetCompanyOptions {
+  /** Enrich from official live sources within a bounded time budget. */
+  live?: boolean;
+}
+
+export interface CompanySignalsOptions {
+  /** Defaults to true on the server. */
+  live?: boolean;
+}
+
+export interface CourtDecisionsOptions {
+  /** Zero-based. */
+  page?: number;
+  /** Default 10, maximum 50. */
+  page_size?: number;
+}
+
+export interface ProspectionFilters {
+  q?: string;
+  search_mode?: "exact" | "prefix" | "typo" | "auto";
+  naf?: readonly string[];
+  naf25?: readonly string[];
+  departments?: readonly string[];
+  postal_codes?: readonly string[];
+  communes?: readonly string[];
+  employee_bands?: readonly string[];
+  legal_categories?: readonly string[];
+  /** `A` active, `C` closed. */
+  status?: "A" | "C";
+  legal_entities_only?: boolean;
+  creation_year_min?: number;
+  creation_year_max?: number;
+  ess?: boolean;
+  mission?: boolean;
+  employer?: boolean;
+  hq_employer?: boolean;
+}
+
+export interface ExportParams extends ProspectionFilters {
+  /** 1 to 100 000, the default. */
+  max_rows?: number;
+}
+
+export interface SearchParams extends ProspectionFilters {
+  page?: number;
+  /** Maximum 100. */
+  per_page?: number;
+  /** The previous `next_cursor`, with the same filters. */
+  cursor?: string;
+  facets?: boolean;
+  include_cards?: boolean;
+}
+
+export interface FacetBucket {
+  value: string;
+  count: number;
+}
+
+export type FacetName =
+  | "naf"
+  | "naf25"
+  | "departments"
+  | "employee_bands"
+  | "legal_categories"
+  | "status"
+  | "creation_years";
+
+export interface SearchResponse {
+  total: number;
+  page: number;
+  per_page: number;
+  next_cursor: string | null;
+  sirens: string[];
+  /** Absent when `include_cards` is false. */
+  cards?: CompanyCard[];
+  /** Present when `facets` is true. */
+  facets?: Record<FacetName, FacetBucket[]>;
+}
+
+export interface CompanyCard {
+  siren: string;
+  denomination: string;
+  sigle: string;
+  enseigne: string[];
+  nom: string;
+  state: string;
+  revision: string;
+  activity: string;
+  naf2: string;
+  naf25: string;
+  category: string;
+  legal: boolean;
+  band: string;
+  hq_employer: string;
+  employer: string;
+  ess: string;
+  mission: string;
+  year?: number | null;
+  dept: string;
+  postal: string;
+  commune: string;
+  /** Absent when publicly diffusible. */
+  diffusion?: string;
+  nic_siege?: string;
+  date_creation?: string;
+  adresse_siege?: string;
+  annee_effectif?: number;
+  prenom_usuel?: string;
+}
+
+/** An active legal entity without a known opt-out, with the evidence to keep on file. */
+export interface OutreachCompany {
+  siren: string;
+  company_name: string;
+  legal_category: string;
+  naf_code: string | null;
+  naf_label: string | null;
+  department: string | null;
+  postal_code: string | null;
+  commune: string | null;
+  employee_band: string | null;
+  creation_date: string | null;
+  jurisdiction: string;
+  subscriber_type: string;
+  subscriber_evidence: string;
+  source_url: string;
+}
+
+export interface Establishment {
+  siret: string;
+  siege: boolean;
+  etat_administratif?: string | null;
+  date_creation?: string | null;
+  date_fermeture?: string | null;
+  nom_commercial?: string | null;
+  code_naf?: string | null;
+  libelle_code_naf?: string | null;
+  naf_nomenclature?: string | null;
+  code_naf_2025?: string | null;
+  tranche_effectif?: string | null;
+  annee_effectif?: number | null;
+  etablissement_employeur?: boolean | null;
+  adresse_ligne_1?: string | null;
+  adresse_ligne_2?: string | null;
+  code_postal?: string | null;
+  ville?: string | null;
+  code_commune?: string | null;
+  departement?: string | null;
+  pays?: string | null;
+}
+
+export interface Director {
+  personne_morale: boolean;
+  qualite?: string | null;
+  nom?: string | null;
+  prenom?: string | null;
+  prenom_usuel?: string | null;
+  nom_complet?: string | null;
+  siren?: string | null;
+  denomination?: string | null;
+  date_prise_de_poste?: string | null;
+}
+
+export interface FinancialAccount {
+  annee: number;
+  date_cloture_exercice?: string | null;
+  date_depot?: string | null;
+  duree_exercice?: number | null;
+  type_comptes?: string | null;
+  confidentialite?: boolean | null;
+  confidentialite_compte_de_resultat?: boolean | null;
+  chiffre_affaires?: number | null;
+  resultat?: number | null;
+  effectif?: number | null;
+  /** Financial ratios are extra top-level keys. */
+  [ratio: string]: string | number | boolean | null | undefined;
+}
+
+export interface BodaccNotice {
+  id: string;
+  numero_parution?: string | null;
+  numero_annonce?: string | null;
+  date_parution?: string | null;
+  famille?: string | null;
+  type_avis?: string | null;
+  tribunal?: string | null;
+  nature_jugement?: string | null;
+  date_jugement?: string | null;
+  contenu?: string | null;
+  url?: string | null;
+}
+
+/** Collective agreement. */
+export interface ConventionCollective {
+  idcc: string;
+  nom: string | null;
+}
+
+export interface CompanyDocument {
+  id: string;
+  kind: "statuts" | "acte" | "comptes_annuels" | "avis_sirene" | "fiche_synthese" | "other";
+  type_document: string;
+  nom: string | null;
+  date_document: string | null;
+  date_depot: string | null;
+  confidentiality: { state: "public" | "public_balance_sheet_only" | "restricted" | "unknown"; code?: number };
+  deleted: boolean;
+  source_updated_at: string | null;
+  verified_at: string | null;
+}
+
+export interface DownloadableDocument extends CompanyDocument {
+  /** Null when the PDF is not public. */
+  download_token: string | null;
+}
+
+export type CompanyProfile = { siren: string; [field: string]: unknown } & Nullable<{
+  denomination: string;
+  sigle: string;
+  categorie_juridique: string;
+  forme_juridique: string;
+  etat_administratif: string;
+  date_creation: string;
+  date_cessation: string;
+  /** `P`: partially diffusible, the identity is redacted. */
+  diffusion_status: string;
+  code_naf: string;
+  libelle_code_naf: string;
+  code_naf_2025: string;
+  objet_social: string;
+  tranche_effectif: string;
+  effectif: string;
+  effectif_min: number;
+  effectif_max: number;
+  entreprise_employeuse: boolean;
+  economie_sociale_solidaire: boolean;
+  societe_a_mission: boolean;
+  capital: number;
+  devise_capital: string;
+  greffe: string;
+  numero_rcs: string;
+  statut_rcs: string;
+  numero_tva_intracommunautaire: string;
+  siege: Establishment;
+  etablissements: Establishment[];
+  etablissements_count: number;
+  etablissements_truncated: boolean;
+  dirigeants: Director[];
+  finances: FinancialAccount[];
+  procedures_collectives: BodaccNotice[];
+  conventions_collectives: ConventionCollective[];
+  documents: CompanyDocument[];
+  source_freshness: FreshnessInfo;
+}>;
+
+export interface HealthSignals {
+  status: "active" | "distressed" | "ceased" | "unknown";
+  age_years: number | null;
+  has_collective_procedure: boolean;
+  collective_procedures_count: number;
+  latest_collective_date: string | null;
+  latest_collective_nature: string | null;
+  bodacc_notices_count: number;
+}
+
+/** Figures are null when the accounts are confidential. */
+export interface FinancialSignals {
+  latest_fiscal_year: number | null;
+  public_years_count: number;
+  confidential_years_count: number;
+  revenue_eur: number | null;
+  net_income_eur: number | null;
+  revenue_growth_yoy_pct: number | null;
+  net_margin_pct: number | null;
+  is_profitable: boolean | null;
+  accounts_confidential: boolean;
+}
+
+export interface GovernanceSignals {
+  is_legal_entity: boolean | null;
+  directors_count: number;
+  has_recent_director_change_12m: boolean;
+  latest_director_appointment: string | null;
+  capital_eur: number | null;
+}
+
+export interface WorkforceSignals {
+  is_employer: boolean | null;
+  employee_band: string | null;
+  employees_min: number | null;
+  employees_max: number | null;
+  establishments_count: number;
+}
+
+export interface ComplianceSignals {
+  is_diffusible: boolean;
+  commercial_opt_out: boolean | null;
+  tva_number: string | null;
+  is_ess: boolean | null;
+  is_societe_a_mission: boolean | null;
+  conventions_collectives_count: number;
+}
+
+export interface DocumentSignals {
+  total_public_documents: number;
+  has_statuts: boolean;
+  has_annual_accounts: boolean;
+  latest_filing_date: string | null;
+}
+
+export interface FreshnessInfo {
+  corpus_generation: string | null;
+  corpus_date: string | null;
+  enriched_at: string | null;
+  stale: boolean;
+  partial: boolean;
+}
+
+export interface CompanySignals {
+  siren: string;
+  health: HealthSignals;
+  financials: FinancialSignals;
+  governance: GovernanceSignals;
+  workforce: WorkforceSignals;
+  compliance: ComplianceSignals;
+  documents: DocumentSignals;
+  freshness: FreshnessInfo;
+}
+
+export interface CourtDecision {
+  id: string;
+  jurisdiction: string | null;
+  chamber: string | null;
+  number: string | null;
+  ecli: string | null;
+  decision_date: string | null;
+  solution: string | null;
+  publication: string[];
+  summary: string | null;
+  themes: string[];
+  url: string;
+}
+
+export interface CourtDecisionsPage {
+  total: number;
+  page: number;
+  page_size: number;
+  query_used: string;
+  decisions: CourtDecision[];
+}
+
+export type WebhookEvent =
+  | "company.ceased"
+  | "company.collective_procedure"
+  | "company.director_changed"
+  | "company.financials_filed"
+  | "company.document_filed"
+  | "company.capital_changed";
+
+export interface CreateWebhookParams {
+  /** Public `https://` address. */
+  url: string;
+  /** Defaults to `*`, every event. */
+  event_types?: readonly (WebhookEvent | "*")[];
+}
+
+export interface Webhook {
+  id: string;
+  url: string;
+  event_types: string[];
+  active: boolean;
+  created_at: string;
+}
+
+export interface CreatedWebhook extends Webhook {
+  signing_secret: string;
+}
+
+export interface WatchTarget {
+  /** Defaults to the first active webhook, unless `email_to` is given. */
+  webhook_id?: string;
+  /** Notify this address, instead of or on top of a webhook. */
+  email_to?: string;
+}
+
+export interface CreateWatchParams extends WatchTarget {
+  siren: string;
+}
+
+export interface BulkWatchParams extends WatchTarget {
+  /** 1 to 100 SIRENs. */
+  sirens: readonly string[];
+}
+
+export interface BulkWatchResult {
+  added: string[];
+  /** Already watched this way, or absent from the registry. */
+  skipped: string[];
+  invalid: string[];
+}
+
+export interface Watch {
+  siren: string;
+  denomination: string | null;
+  webhook_id: string | null;
+  email_to: string | null;
+  created_at: string;
+}
+
+export type AlertEventType =
+  | "creation"
+  | "procedure_collective"
+  | "cession_fonds"
+  | "director_changed"
+  | "status_changed"
+  | "capital_changed";
+
+export type AlertFrequency = "realtime" | "daily";
+
+/** Filters are cumulative: set at least one, or `wildcard`. */
+export type CreateAlertParams = {
+  name: string;
+  event_types: readonly AlertEventType[];
+  /** Divisions, groups, classes or subclasses, such as `56` or `56.10A`. */
+  naf_prefixes?: readonly string[];
+  departements?: readonly string[];
+  capital_min_euros?: number;
+  /** Required to follow every company, without any filter. */
+  wildcard?: boolean;
+  /** Defaults to `realtime` for a webhook, `daily` for an email. */
+  frequency?: AlertFrequency;
+} & (
+  | { channel_type: "webhook"; webhook_id: string; email_to?: never }
+  | { channel_type: "email"; email_to: string; webhook_id?: never }
+);
+
+export type SavedAlert = {
+  id: string;
+  name: string;
+  event_types: AlertEventType[];
+  naf_prefixes: string[];
+  departements: string[];
+  capital_min_euros: number | null;
+  frequency: AlertFrequency;
+  active: boolean;
+  created_at: string;
+  last_matched_at: string | null;
+} & ({ channel_type: "webhook"; webhook_id: string } | { channel_type: "email"; email_to: string });
+
+/** One company that matched an alert. */
+export interface AlertDelivery {
+  id: number;
+  siren: string;
+  event_type: AlertEventType;
+  channel_type: "webhook" | "email";
+  status: string;
+  attempts: number;
+  last_error: string | null;
+  payload: Record<string, unknown>;
+  created_at: string;
+  delivered_at: string | null;
+}
+
+export interface Deleted {
+  deleted: true;
+}
+
+export interface UsageCounter {
+  used: number;
+  limit: number;
+}
+
+export interface AccountUsage {
+  email: string;
+  plan: "free" | "starter" | "pro" | "scale";
+  /** First day of the next month, when the counters restart. */
+  period_end: string;
+  calls: UsageCounter;
+  /** Exported rows. */
+  exports: UsageCounter;
+}
+
+export type PappersEntrepriseParams = ({ siren: string; siret?: string } | { siren?: string; siret: string }) & {
+  [param: string]: PappersParam;
+};
+
+type PappersParam = string | number | boolean | undefined;
+
+export interface PappersRechercheParams {
+  q?: string;
+  page?: number;
+  par_page?: number;
+  /** Start with `*`, then pass the previous `curseurSuivant`. */
+  curseur?: string;
+  par_curseur?: number;
+  code_naf?: string;
+  code_postal?: string;
+  departement?: string;
+  [param: string]: PappersParam;
+}
+
+export interface PappersSuggestionsParams {
+  q: string;
+  longueur?: number;
+  /** Comma-separated targets. */
+  cibles?: string;
+}
+
+/** Pappers mixes booleans and 0/1 across routes. */
+export type PappersBoolean = boolean | 0 | 1;
+
+type PappersIdentity = Nullable<{
+  siren_formate: string;
+  nom_entreprise: string;
+  denomination: string;
+  personne_morale: PappersBoolean;
+  categorie_juridique: string;
+  forme_juridique: string;
+  code_naf: string;
+  libelle_code_naf: string;
+  date_creation: string;
+  entreprise_cessee: PappersBoolean;
+  entreprise_employeuse: PappersBoolean;
+  tranche_effectif: string;
+  siege: PappersEtablissement;
+}>;
+
+export type PappersEtablissement = { siret: string; [field: string]: unknown };
+
+export type PappersResultat = { siren: string; [field: string]: unknown } & PappersIdentity;
+
+export type PappersEntreprise = PappersResultat &
+  Nullable<{
+    capital: number;
+    numero_tva_intracommunautaire: string;
+    /** The requested establishment, on a `siret` lookup. */
+    etablissement: PappersEtablissement;
+    etablissements: PappersEtablissement[];
+    representants: Record<string, unknown>[];
+    finances: Record<string, unknown>[];
+    publications_bodacc: Record<string, unknown>[];
+    procedures_collectives: Record<string, unknown>[];
+  }>;
+
+export interface PappersRecherche {
+  resultats: PappersResultat[];
+  total?: number;
+  page?: number;
+  curseurSuivant?: string;
+}
+
+export type PappersSuggestions = {
+  [group in `resultats_${string}`]?: PappersResultat[];
+};
+
+export interface PappersSuiviJetons {
+  jetons_abonnement: number;
+  jetons_abonnement_utilises: number;
+  jetons_pay_as_you_go_restants: number;
+  jetons_utilises: number;
+  jetons_restants: number;
+}
+
+export interface PappersRechercheDirigeantsParams {
+  q?: string;
+  nom_dirigeant?: string;
+  prenom_dirigeant?: string;
+  page?: number;
+  par_page?: number;
+}
+
+export type PappersDirigeant = { [field: string]: unknown } & Nullable<{
+  personne_morale: PappersBoolean;
+  qualite: string;
+  nom: string;
+  prenom: string;
+  nom_complet: string;
+  siren: string;
+  denomination: string;
+  entreprise: PappersResultat;
+}>;
+
+export interface PappersRecherchePublicationsParams {
+  q?: string;
+  siren?: string;
+  type_publication?: string;
+  /** `YYYY-MM-DD`, like `date_publication_max`. */
+  date_publication_min?: string;
+  date_publication_max?: string;
+  page?: number;
+  par_page?: number;
+}
+
+export interface PappersPublicationCompany {
+  siren: string;
+  nom_entreprise?: string | null;
+}
+
+export type PappersPublication = { [field: string]: unknown } & Nullable<{
+  siren: string;
+  nom_entreprise: string;
+  entreprises: PappersPublicationCompany[];
+  numero_parution: string;
+  numero_annonce: string;
+  date: string;
+  type: string;
+  type_avis: string;
+  greffe: string;
+  nature: string;
+  date_jugement: string;
+  contenu: string;
+  url: string;
+}>;
+
+export interface PappersPage<T> {
+  resultats: T[];
+  total: number;
+  page: number;
+}

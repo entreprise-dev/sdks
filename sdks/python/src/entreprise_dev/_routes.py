@@ -1,0 +1,177 @@
+import re
+from collections.abc import Sequence
+from typing import Any
+from urllib.parse import quote
+
+from ._transport import Route
+from .types import (
+    AccountUsage,
+    AlertDelivery,
+    ApiResponse,
+    BodaccNotice,
+    BulkWatchResult,
+    CompanyCard,
+    CompanyProfile,
+    CompanySignals,
+    CourtDecisionsPage,
+    CreateAlertParams,
+    CreatedWebhook,
+    Deleted,
+    Director,
+    DownloadableDocument,
+    Establishment,
+    ExportParams,
+    FinancialAccount,
+    OutreachCompany,
+    SavedAlert,
+    SearchParams,
+    SearchResponse,
+    Watch,
+    Webhook,
+    WebhookEvent,
+)
+
+
+def _digits(value: str, length: int, label: str) -> str:
+    if not re.fullmatch(rf"[0-9]{{{length}}}", value):
+        raise ValueError(f"{label} must be exactly {length} digits")
+    return value
+
+
+def _company_path(siren: str, section: str = "") -> str:
+    return f"/companies/{_digits(siren, 9, 'siren')}{section}"
+
+
+def company(siren: str, live: bool) -> Route[ApiResponse[CompanyProfile]]:
+    return Route(_company_path(siren), query={"live": True} if live else None, idempotent=False)
+
+
+def establishment(siret: str) -> Route[ApiResponse[Establishment]]:
+    return Route(f"/establishments/{_digits(siret, 14, 'siret')}", idempotent=False)
+
+
+def search(params: SearchParams) -> Route[SearchResponse]:
+    return Route("/search", query=params, idempotent=False)
+
+
+def batch_companies(sirens: Sequence[str]) -> Route[ApiResponse[list[CompanyProfile]]]:
+    body = {"sirens": [_digits(siren, 9, "siren") for siren in sirens]}
+    return Route("/companies/batch", method="POST", body=body, idempotent=False)
+
+
+def prospection_export(filters: ExportParams) -> Route[CompanyCard]:
+    return Route(
+        "/prospection/export",
+        query={**filters, "format": "ndjson"},
+        accept="application/x-ndjson",
+        idempotent=False,
+    )
+
+
+def outreach_export(filters: ExportParams) -> Route[OutreachCompany]:
+    return Route(
+        "/prospection/export",
+        query={**filters, "format": "outreach_jsonl"},
+        accept="application/x-ndjson",
+        idempotent=False,
+    )
+
+
+def directors(siren: str) -> Route[ApiResponse[list[Director]]]:
+    return Route(_company_path(siren, "/directors"), idempotent=False)
+
+
+def financials(siren: str) -> Route[ApiResponse[list[FinancialAccount]]]:
+    return Route(_company_path(siren, "/financials"), idempotent=False)
+
+
+def bodacc(siren: str) -> Route[ApiResponse[list[BodaccNotice]]]:
+    return Route(_company_path(siren, "/bodacc"), idempotent=False)
+
+
+def documents(siren: str) -> Route[ApiResponse[list[DownloadableDocument]]]:
+    return Route(_company_path(siren, "/documents"), idempotent=False)
+
+
+def download_document(token: str) -> Route[bytes]:
+    return Route("/documents/download", query={"token": token}, accept="application/pdf", idempotent=False)
+
+
+def company_signals(siren: str, live: bool) -> Route[ApiResponse[CompanySignals]]:
+    return Route(_company_path(siren, "/signals"), query={"live": live}, idempotent=False)
+
+
+def court_decisions(siren: str, page: int, page_size: int) -> Route[ApiResponse[CourtDecisionsPage]]:
+    return Route(
+        _company_path(siren, "/court-decisions"),
+        query={"page": page, "page_size": page_size},
+        idempotent=False,
+    )
+
+
+def fiche_pdf(siren: str) -> Route[bytes]:
+    return Route(_company_path(siren, "/fiche.pdf"), accept="application/pdf", idempotent=False)
+
+
+def avis_sirene_pdf(siren: str) -> Route[bytes]:
+    return Route(_company_path(siren, "/avis-sirene.pdf"), accept="application/pdf", idempotent=False)
+
+
+def webhooks() -> Route[ApiResponse[list[Webhook]]]:
+    return Route("/webhooks")
+
+
+def create_webhook(url: str, event_types: Sequence[WebhookEvent] | None) -> Route[ApiResponse[CreatedWebhook]]:
+    body: dict[str, Any] = {"url": url}
+    if event_types is not None:
+        body["event_types"] = list(event_types)
+    return Route("/webhooks", method="POST", body=body, idempotent=False)
+
+
+def delete_webhook(webhook_id: str) -> Route[ApiResponse[Deleted]]:
+    return Route(f"/webhooks/{quote(webhook_id, safe='')}", method="DELETE")
+
+
+def watches() -> Route[ApiResponse[list[Watch]]]:
+    return Route("/watches")
+
+
+def _watch_target(webhook_id: str | None, email_to: str | None) -> dict[str, str]:
+    target = {"webhook_id": webhook_id, "email_to": email_to}
+    return {name: value for name, value in target.items() if value is not None}
+
+
+def create_watch(siren: str, webhook_id: str | None, email_to: str | None) -> Route[ApiResponse[Watch]]:
+    body = {"siren": _digits(siren, 9, "siren"), **_watch_target(webhook_id, email_to)}
+    return Route("/watches", method="POST", body=body, idempotent=False)
+
+
+def watch_companies_bulk(
+    sirens: Sequence[str], webhook_id: str | None, email_to: str | None
+) -> Route[ApiResponse[BulkWatchResult]]:
+    body = {"sirens": [_digits(siren, 9, "siren") for siren in sirens], **_watch_target(webhook_id, email_to)}
+    return Route("/watches/bulk", method="POST", body=body, idempotent=False)
+
+
+def delete_watch(siren: str) -> Route[ApiResponse[Deleted]]:
+    return Route(f"/watches/{_digits(siren, 9, 'siren')}", method="DELETE")
+
+
+def alerts() -> Route[ApiResponse[list[SavedAlert]]]:
+    return Route("/alerts")
+
+
+def create_alert(params: CreateAlertParams) -> Route[ApiResponse[SavedAlert]]:
+    return Route("/alerts", method="POST", body=params, idempotent=False)
+
+
+def delete_alert(alert_id: str) -> Route[ApiResponse[Deleted]]:
+    return Route(f"/alerts/{quote(alert_id, safe='')}", method="DELETE")
+
+
+def alert_deliveries(alert_id: str) -> Route[ApiResponse[list[AlertDelivery]]]:
+    return Route(f"/alerts/{quote(alert_id, safe='')}/deliveries")
+
+
+def account_usage() -> Route[ApiResponse[AccountUsage]]:
+    return Route("/account/usage")

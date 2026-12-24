@@ -1,0 +1,204 @@
+from collections.abc import Mapping
+from typing import Any
+
+import httpx
+from typing_extensions import Self, Unpack
+
+from ._transport import (
+    DEFAULT_MAX_RETRIES,
+    DEFAULT_TIMEOUT,
+    AsyncTransport,
+    Route,
+    SyncTransport,
+    checked_key,
+    checked_timeout,
+)
+from .types import (
+    PappersDirectorsParams,
+    PappersDirigeant,
+    PappersEntreprise,
+    PappersPage,
+    PappersPublication,
+    PappersPublicationsParams,
+    PappersRecherche,
+    PappersSuggestions,
+    PappersSuiviJetons,
+)
+
+DEFAULT_BASE_URL = "https://compat.entreprise.dev/v2"
+
+
+class PappersClient:
+    """Synchronous client compatible with the Pappers v2 API. Not affiliated with Pappers."""
+
+    def __init__(
+        self,
+        api_key: str,
+        *,
+        base_url: str = DEFAULT_BASE_URL,
+        timeout: float = DEFAULT_TIMEOUT,
+        max_retries: int = DEFAULT_MAX_RETRIES,
+        transport: httpx.BaseTransport | None = None,
+    ) -> None:
+        headers = {"api-key": checked_key(api_key)}
+        client = httpx.Client(base_url=base_url, headers=headers, timeout=checked_timeout(timeout), transport=transport)
+        self._transport = SyncTransport(client, max_retries)
+
+    def __enter__(self) -> Self:
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        self.close()
+
+    def close(self) -> None:
+        self._transport.client.close()
+
+    def entreprise(self, *, siren: str | None = None, siret: str | None = None, **params: Any) -> PappersEntreprise:
+        """When both identifiers are given, `siret` takes precedence."""
+        route: Route[PappersEntreprise] = Route(
+            "/entreprise", query={"siren": siren, "siret": siret, **params}, idempotent=False
+        )
+        return self._transport.json(route)
+
+    def recherche(self, **params: Any) -> PappersRecherche:
+        """Takes the Pappers query parameters: `q`, `page`, `par_page`, `curseur`, `code_naf`..."""
+        route: Route[PappersRecherche] = Route("/recherche", query=params, idempotent=False)
+        return self._transport.json(route)
+
+    def search_directors(self, **params: Unpack[PappersDirectorsParams]) -> PappersPage[PappersDirigeant]:
+        route: Route[PappersPage[PappersDirigeant]] = Route("/recherche-dirigeants", query=params, idempotent=False)
+        return self._transport.json(route)
+
+    def search_publications(self, **params: Unpack[PappersPublicationsParams]) -> PappersPage[PappersPublication]:
+        route: Route[PappersPage[PappersPublication]] = Route(
+            "/recherche-publications", query=params, idempotent=False
+        )
+        return self._transport.json(route)
+
+    def suggestions(self, q: str, *, longueur: int | None = None, cibles: str | None = None) -> PappersSuggestions:
+        """`cibles` is a comma-separated list of targets."""
+        route: Route[PappersSuggestions] = Route("/suggestions", query={"q": q, "longueur": longueur, "cibles": cibles})
+        return self._transport.json(route)
+
+    def suivi_jetons(self) -> PappersSuiviJetons:
+        route: Route[PappersSuiviJetons] = Route("/suivi-jetons")
+        return self._transport.json(route)
+
+    def document_statuts(self, siren: str) -> bytes:
+        """Returns the PDF bytes."""
+        return self._pdf("/document/statuts", {"siren": siren})
+
+    def document_comptes_annuels(self, siren: str, *, annee: int | None = None) -> bytes:
+        """Returns the PDF bytes of the latest accounts, or of the given fiscal year."""
+        return self._pdf("/document/comptes-annuels", {"siren": siren, "annee": annee})
+
+    def document_telechargement(self, token: str) -> bytes:
+        """Returns the PDF bytes of the filing whose `token` was listed by `entreprise`."""
+        return self._pdf("/document/telechargement", {"token": token})
+
+    def extrait_pappers(self, siren: str) -> bytes:
+        """Returns the PDF bytes of the Entreprise.dev company summary."""
+        return self._pdf("/document/extrait_pappers", {"siren": siren})
+
+    def extrait_inpi(self, siren: str) -> bytes:
+        """Returns the PDF bytes of the same summary, which is not the official INPI extract."""
+        return self._pdf("/document/extrait_inpi", {"siren": siren})
+
+    def avis_situation_insee(self, siren: str) -> bytes:
+        """Returns the PDF bytes."""
+        return self._pdf("/document/avis_situation_insee", {"siren": siren})
+
+    def _pdf(self, path: str, query: Mapping[str, Any]) -> bytes:
+        route: Route[bytes] = Route(path, query=query, accept="application/pdf", idempotent=False)
+        return self._transport.content(route).content
+
+
+class AsyncPappersClient:
+    """Asynchronous client compatible with the Pappers v2 API. Not affiliated with Pappers."""
+
+    def __init__(
+        self,
+        api_key: str,
+        *,
+        base_url: str = DEFAULT_BASE_URL,
+        timeout: float = DEFAULT_TIMEOUT,
+        max_retries: int = DEFAULT_MAX_RETRIES,
+        transport: httpx.AsyncBaseTransport | None = None,
+    ) -> None:
+        headers = {"api-key": checked_key(api_key)}
+        client = httpx.AsyncClient(
+            base_url=base_url, headers=headers, timeout=checked_timeout(timeout), transport=transport
+        )
+        self._transport = AsyncTransport(client, max_retries)
+
+    async def __aenter__(self) -> Self:
+        return self
+
+    async def __aexit__(self, *_: object) -> None:
+        await self.close()
+
+    async def close(self) -> None:
+        await self._transport.client.aclose()
+
+    async def entreprise(
+        self, *, siren: str | None = None, siret: str | None = None, **params: Any
+    ) -> PappersEntreprise:
+        """When both identifiers are given, `siret` takes precedence."""
+        route: Route[PappersEntreprise] = Route(
+            "/entreprise", query={"siren": siren, "siret": siret, **params}, idempotent=False
+        )
+        return await self._transport.json(route)
+
+    async def recherche(self, **params: Any) -> PappersRecherche:
+        """Takes the Pappers query parameters: `q`, `page`, `par_page`, `curseur`, `code_naf`..."""
+        route: Route[PappersRecherche] = Route("/recherche", query=params, idempotent=False)
+        return await self._transport.json(route)
+
+    async def search_directors(self, **params: Unpack[PappersDirectorsParams]) -> PappersPage[PappersDirigeant]:
+        route: Route[PappersPage[PappersDirigeant]] = Route("/recherche-dirigeants", query=params, idempotent=False)
+        return await self._transport.json(route)
+
+    async def search_publications(self, **params: Unpack[PappersPublicationsParams]) -> PappersPage[PappersPublication]:
+        route: Route[PappersPage[PappersPublication]] = Route(
+            "/recherche-publications", query=params, idempotent=False
+        )
+        return await self._transport.json(route)
+
+    async def suggestions(
+        self, q: str, *, longueur: int | None = None, cibles: str | None = None
+    ) -> PappersSuggestions:
+        """`cibles` is a comma-separated list of targets."""
+        route: Route[PappersSuggestions] = Route("/suggestions", query={"q": q, "longueur": longueur, "cibles": cibles})
+        return await self._transport.json(route)
+
+    async def suivi_jetons(self) -> PappersSuiviJetons:
+        route: Route[PappersSuiviJetons] = Route("/suivi-jetons")
+        return await self._transport.json(route)
+
+    async def document_statuts(self, siren: str) -> bytes:
+        """Returns the PDF bytes."""
+        return await self._pdf("/document/statuts", {"siren": siren})
+
+    async def document_comptes_annuels(self, siren: str, *, annee: int | None = None) -> bytes:
+        """Returns the PDF bytes of the latest accounts, or of the given fiscal year."""
+        return await self._pdf("/document/comptes-annuels", {"siren": siren, "annee": annee})
+
+    async def document_telechargement(self, token: str) -> bytes:
+        """Returns the PDF bytes of the filing whose `token` was listed by `entreprise`."""
+        return await self._pdf("/document/telechargement", {"token": token})
+
+    async def extrait_pappers(self, siren: str) -> bytes:
+        """Returns the PDF bytes of the Entreprise.dev company summary."""
+        return await self._pdf("/document/extrait_pappers", {"siren": siren})
+
+    async def extrait_inpi(self, siren: str) -> bytes:
+        """Returns the PDF bytes of the same summary, which is not the official INPI extract."""
+        return await self._pdf("/document/extrait_inpi", {"siren": siren})
+
+    async def avis_situation_insee(self, siren: str) -> bytes:
+        """Returns the PDF bytes."""
+        return await self._pdf("/document/avis_situation_insee", {"siren": siren})
+
+    async def _pdf(self, path: str, query: Mapping[str, Any]) -> bytes:
+        route: Route[bytes] = Route(path, query=query, accept="application/pdf", idempotent=False)
+        return (await self._transport.content(route)).content

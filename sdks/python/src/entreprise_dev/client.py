@@ -1,0 +1,298 @@
+from collections.abc import AsyncGenerator, Generator, Sequence
+
+import httpx
+from typing_extensions import Self, Unpack
+
+from . import _routes
+from ._transport import (
+    DEFAULT_MAX_RETRIES,
+    DEFAULT_TIMEOUT,
+    AsyncTransport,
+    SyncTransport,
+    checked_key,
+    checked_timeout,
+)
+from .types import (
+    AccountUsage,
+    AlertDelivery,
+    ApiResponse,
+    BodaccNotice,
+    BulkWatchResult,
+    CompanyCard,
+    CompanyProfile,
+    CompanySignals,
+    CourtDecisionsPage,
+    CreateAlertParams,
+    CreatedWebhook,
+    Deleted,
+    Director,
+    DownloadableDocument,
+    Establishment,
+    ExportParams,
+    FinancialAccount,
+    OutreachCompany,
+    SavedAlert,
+    SearchParams,
+    SearchResponse,
+    Watch,
+    Webhook,
+    WebhookEvent,
+)
+
+DEFAULT_BASE_URL = "https://api.entreprise.dev/v1"
+
+
+class EntrepriseClient:
+    """Synchronous client for the native `/v1` API."""
+
+    def __init__(
+        self,
+        api_key: str,
+        *,
+        base_url: str = DEFAULT_BASE_URL,
+        timeout: float = DEFAULT_TIMEOUT,
+        max_retries: int = DEFAULT_MAX_RETRIES,
+        transport: httpx.BaseTransport | None = None,
+    ) -> None:
+        headers = {"authorization": f"Bearer {checked_key(api_key)}"}
+        client = httpx.Client(base_url=base_url, headers=headers, timeout=checked_timeout(timeout), transport=transport)
+        self._transport = SyncTransport(client, max_retries)
+
+    def __enter__(self) -> Self:
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        self.close()
+
+    def close(self) -> None:
+        self._transport.client.close()
+
+    def get_company(self, siren: str, *, live: bool = False) -> ApiResponse[CompanyProfile]:
+        return self._transport.json(_routes.company(siren, live))
+
+    def get_establishment(self, siret: str) -> ApiResponse[Establishment]:
+        return self._transport.json(_routes.establishment(siret))
+
+    def search(self, **params: Unpack[SearchParams]) -> SearchResponse:
+        """`q` is optional: filters alone are a valid prospection query."""
+        return self._transport.json(_routes.search(params))
+
+    def batch_companies(self, sirens: Sequence[str]) -> ApiResponse[list[CompanyProfile]]:
+        """1 to 100 SIRENs. Companies that are not found are omitted from `data`."""
+        return self._transport.json(_routes.batch_companies(sirens))
+
+    def iter_prospection_export(self, **filters: Unpack[ExportParams]) -> Generator[CompanyCard, None, None]:
+        return self._transport.ndjson(_routes.prospection_export(filters))
+
+    def iter_outreach_export(self, **filters: Unpack[ExportParams]) -> Generator[OutreachCompany, None, None]:
+        """Known opt-outs, natural persons and non-employer property SCIs are excluded."""
+        return self._transport.ndjson(_routes.outreach_export(filters))
+
+    def get_directors(self, siren: str) -> ApiResponse[list[Director]]:
+        return self._transport.json(_routes.directors(siren))
+
+    def get_financials(self, siren: str) -> ApiResponse[list[FinancialAccount]]:
+        return self._transport.json(_routes.financials(siren))
+
+    def get_bodacc(self, siren: str) -> ApiResponse[list[BodaccNotice]]:
+        return self._transport.json(_routes.bodacc(siren))
+
+    def get_documents(self, siren: str) -> ApiResponse[list[DownloadableDocument]]:
+        """Pass a filing's `download_token` to `download_document` within 15 minutes."""
+        return self._transport.json(_routes.documents(siren))
+
+    def download_document(self, token: str) -> bytes:
+        """Returns the PDF bytes of a filing listed by `get_documents`."""
+        return self._transport.content(_routes.download_document(token)).content
+
+    def get_company_signals(self, siren: str, *, live: bool = True) -> ApiResponse[CompanySignals]:
+        return self._transport.json(_routes.company_signals(siren, live))
+
+    def get_court_decisions(self, siren: str, *, page: int = 0, page_size: int = 10) -> ApiResponse[CourtDecisionsPage]:
+        """`page` is zero-based; `page_size` is at most 50."""
+        return self._transport.json(_routes.court_decisions(siren, page, page_size))
+
+    def download_fiche_pdf(self, siren: str) -> bytes:
+        """Returns the PDF bytes of the company summary."""
+        return self._transport.content(_routes.fiche_pdf(siren)).content
+
+    def download_avis_sirene_pdf(self, siren: str) -> bytes:
+        """Returns the PDF bytes of the SIRENE status notice."""
+        return self._transport.content(_routes.avis_sirene_pdf(siren)).content
+
+    def list_webhooks(self) -> ApiResponse[list[Webhook]]:
+        return self._transport.json(_routes.webhooks())
+
+    def create_webhook(
+        self, url: str, *, event_types: Sequence[WebhookEvent] | None = None
+    ) -> ApiResponse[CreatedWebhook]:
+        """The signing secret is only returned by this call."""
+        return self._transport.json(_routes.create_webhook(url, event_types))
+
+    def delete_webhook(self, webhook_id: str) -> ApiResponse[Deleted]:
+        return self._transport.json(_routes.delete_webhook(webhook_id))
+
+    def list_watches(self) -> ApiResponse[list[Watch]]:
+        return self._transport.json(_routes.watches())
+
+    def create_watch(
+        self, siren: str, *, webhook_id: str | None = None, email_to: str | None = None
+    ) -> ApiResponse[Watch]:
+        """Defaults to the first active webhook. Watching a company again moves it to the given target."""
+        return self._transport.json(_routes.create_watch(siren, webhook_id, email_to))
+
+    def watch_companies_bulk(
+        self, sirens: Sequence[str], *, webhook_id: str | None = None, email_to: str | None = None
+    ) -> ApiResponse[BulkWatchResult]:
+        """Watches 1 to 100 companies at once, with the same default target as `create_watch`."""
+        return self._transport.json(_routes.watch_companies_bulk(sirens, webhook_id, email_to))
+
+    def delete_watch(self, siren: str) -> ApiResponse[Deleted]:
+        return self._transport.json(_routes.delete_watch(siren))
+
+    def list_alerts(self) -> ApiResponse[list[SavedAlert]]:
+        return self._transport.json(_routes.alerts())
+
+    def create_alert(self, **params: Unpack[CreateAlertParams]) -> ApiResponse[SavedAlert]:
+        """Needs at least one filter, or `wildcard=True` to follow every company."""
+        return self._transport.json(_routes.create_alert(params))
+
+    def delete_alert(self, alert_id: str) -> ApiResponse[Deleted]:
+        return self._transport.json(_routes.delete_alert(alert_id))
+
+    def list_alert_deliveries(self, alert_id: str) -> ApiResponse[list[AlertDelivery]]:
+        """The latest 50 matches of an alert, with their delivery status."""
+        return self._transport.json(_routes.alert_deliveries(alert_id))
+
+    def account_usage(self) -> ApiResponse[AccountUsage]:
+        return self._transport.json(_routes.account_usage())
+
+
+class AsyncEntrepriseClient:
+    """Asynchronous client for the native `/v1` API."""
+
+    def __init__(
+        self,
+        api_key: str,
+        *,
+        base_url: str = DEFAULT_BASE_URL,
+        timeout: float = DEFAULT_TIMEOUT,
+        max_retries: int = DEFAULT_MAX_RETRIES,
+        transport: httpx.AsyncBaseTransport | None = None,
+    ) -> None:
+        headers = {"authorization": f"Bearer {checked_key(api_key)}"}
+        client = httpx.AsyncClient(
+            base_url=base_url, headers=headers, timeout=checked_timeout(timeout), transport=transport
+        )
+        self._transport = AsyncTransport(client, max_retries)
+
+    async def __aenter__(self) -> Self:
+        return self
+
+    async def __aexit__(self, *_: object) -> None:
+        await self.close()
+
+    async def close(self) -> None:
+        await self._transport.client.aclose()
+
+    async def get_company(self, siren: str, *, live: bool = False) -> ApiResponse[CompanyProfile]:
+        return await self._transport.json(_routes.company(siren, live))
+
+    async def get_establishment(self, siret: str) -> ApiResponse[Establishment]:
+        return await self._transport.json(_routes.establishment(siret))
+
+    async def search(self, **params: Unpack[SearchParams]) -> SearchResponse:
+        """`q` is optional: filters alone are a valid prospection query."""
+        return await self._transport.json(_routes.search(params))
+
+    async def batch_companies(self, sirens: Sequence[str]) -> ApiResponse[list[CompanyProfile]]:
+        """1 to 100 SIRENs. Companies that are not found are omitted from `data`."""
+        return await self._transport.json(_routes.batch_companies(sirens))
+
+    def iter_prospection_export(self, **filters: Unpack[ExportParams]) -> AsyncGenerator[CompanyCard, None]:
+        return self._transport.ndjson(_routes.prospection_export(filters))
+
+    def iter_outreach_export(self, **filters: Unpack[ExportParams]) -> AsyncGenerator[OutreachCompany, None]:
+        """Known opt-outs, natural persons and non-employer property SCIs are excluded."""
+        return self._transport.ndjson(_routes.outreach_export(filters))
+
+    async def get_directors(self, siren: str) -> ApiResponse[list[Director]]:
+        return await self._transport.json(_routes.directors(siren))
+
+    async def get_financials(self, siren: str) -> ApiResponse[list[FinancialAccount]]:
+        return await self._transport.json(_routes.financials(siren))
+
+    async def get_bodacc(self, siren: str) -> ApiResponse[list[BodaccNotice]]:
+        return await self._transport.json(_routes.bodacc(siren))
+
+    async def get_documents(self, siren: str) -> ApiResponse[list[DownloadableDocument]]:
+        """Pass a filing's `download_token` to `download_document` within 15 minutes."""
+        return await self._transport.json(_routes.documents(siren))
+
+    async def download_document(self, token: str) -> bytes:
+        """Returns the PDF bytes of a filing listed by `get_documents`."""
+        return (await self._transport.content(_routes.download_document(token))).content
+
+    async def get_company_signals(self, siren: str, *, live: bool = True) -> ApiResponse[CompanySignals]:
+        return await self._transport.json(_routes.company_signals(siren, live))
+
+    async def get_court_decisions(
+        self, siren: str, *, page: int = 0, page_size: int = 10
+    ) -> ApiResponse[CourtDecisionsPage]:
+        """`page` is zero-based; `page_size` is at most 50."""
+        return await self._transport.json(_routes.court_decisions(siren, page, page_size))
+
+    async def download_fiche_pdf(self, siren: str) -> bytes:
+        """Returns the PDF bytes of the company summary."""
+        return (await self._transport.content(_routes.fiche_pdf(siren))).content
+
+    async def download_avis_sirene_pdf(self, siren: str) -> bytes:
+        """Returns the PDF bytes of the SIRENE status notice."""
+        return (await self._transport.content(_routes.avis_sirene_pdf(siren))).content
+
+    async def list_webhooks(self) -> ApiResponse[list[Webhook]]:
+        return await self._transport.json(_routes.webhooks())
+
+    async def create_webhook(
+        self, url: str, *, event_types: Sequence[WebhookEvent] | None = None
+    ) -> ApiResponse[CreatedWebhook]:
+        """The signing secret is only returned by this call."""
+        return await self._transport.json(_routes.create_webhook(url, event_types))
+
+    async def delete_webhook(self, webhook_id: str) -> ApiResponse[Deleted]:
+        return await self._transport.json(_routes.delete_webhook(webhook_id))
+
+    async def list_watches(self) -> ApiResponse[list[Watch]]:
+        return await self._transport.json(_routes.watches())
+
+    async def create_watch(
+        self, siren: str, *, webhook_id: str | None = None, email_to: str | None = None
+    ) -> ApiResponse[Watch]:
+        """Defaults to the first active webhook. Watching a company again moves it to the given target."""
+        return await self._transport.json(_routes.create_watch(siren, webhook_id, email_to))
+
+    async def watch_companies_bulk(
+        self, sirens: Sequence[str], *, webhook_id: str | None = None, email_to: str | None = None
+    ) -> ApiResponse[BulkWatchResult]:
+        """Watches 1 to 100 companies at once, with the same default target as `create_watch`."""
+        return await self._transport.json(_routes.watch_companies_bulk(sirens, webhook_id, email_to))
+
+    async def delete_watch(self, siren: str) -> ApiResponse[Deleted]:
+        return await self._transport.json(_routes.delete_watch(siren))
+
+    async def list_alerts(self) -> ApiResponse[list[SavedAlert]]:
+        return await self._transport.json(_routes.alerts())
+
+    async def create_alert(self, **params: Unpack[CreateAlertParams]) -> ApiResponse[SavedAlert]:
+        """Needs at least one filter, or `wildcard=True` to follow every company."""
+        return await self._transport.json(_routes.create_alert(params))
+
+    async def delete_alert(self, alert_id: str) -> ApiResponse[Deleted]:
+        return await self._transport.json(_routes.delete_alert(alert_id))
+
+    async def list_alert_deliveries(self, alert_id: str) -> ApiResponse[list[AlertDelivery]]:
+        """The latest 50 matches of an alert, with their delivery status."""
+        return await self._transport.json(_routes.alert_deliveries(alert_id))
+
+    async def account_usage(self) -> ApiResponse[AccountUsage]:
+        return await self._transport.json(_routes.account_usage())
