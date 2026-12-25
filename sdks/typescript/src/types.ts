@@ -572,6 +572,13 @@ export interface AccountUsage {
 }
 
 export type PappersEntrepriseParams = ({ siren: string; siret?: string } | { siren?: string; siret: string }) & {
+  /** Entreprise.dev only: 1 to 1,000 notices, 100 by default. */
+  bodacc_limit?: number;
+  /** Comma-separated fields, such as `representants_legaux,labels`. */
+  champs_supplementaires?: string;
+  format_publications_bodacc?: "objet" | "texte";
+  publications_bodacc_brutes?: boolean;
+  validite_tva_intracommunautaire?: boolean;
   [param: string]: PappersParam;
 };
 
@@ -587,6 +594,8 @@ export interface PappersRechercheParams {
   code_naf?: string;
   code_postal?: string;
   departement?: string;
+  /** Comma-separated INSEE region codes. */
+  region?: string;
   [param: string]: PappersParam;
 }
 
@@ -652,7 +661,9 @@ export interface PappersSuiviJetons {
   jetons_restants: number;
 }
 
+/** Either `siren`, or at least one of the names. */
 export interface PappersRechercheDirigeantsParams {
+  siren?: string;
   q?: string;
   nom_dirigeant?: string;
   prenom_dirigeant?: string;
@@ -663,12 +674,18 @@ export interface PappersRechercheDirigeantsParams {
 export type PappersDirigeant = { [field: string]: unknown } & Nullable<{
   personne_morale: PappersBoolean;
   qualite: string;
+  qualites: string[];
   nom: string;
   prenom: string;
   nom_complet: string;
+  /** `YYYY-MM`: the exact birth date is never served. */
+  date_de_naissance_rgpd: string;
+  nationalite: string;
+  /** Legal entities only, like `denomination`. */
   siren: string;
   denomination: string;
-  entreprise: PappersResultat;
+  nb_entreprises_total: number;
+  entreprises: PappersResultat[];
 }>;
 
 export interface PappersRecherchePublicationsParams {
@@ -682,25 +699,75 @@ export interface PappersRecherchePublicationsParams {
   par_page?: number;
 }
 
+/** @deprecated `PappersPublication.entreprise` replaces the list of these. */
 export interface PappersPublicationCompany {
   siren: string;
   nom_entreprise?: string | null;
 }
 
-export type PappersPublication = { [field: string]: unknown } & Nullable<{
+export interface PappersPublication {
   siren: string;
-  nom_entreprise: string;
-  entreprises: PappersPublicationCompany[];
-  numero_parution: string;
-  numero_annonce: string;
-  date: string;
-  type: string;
-  type_avis: string;
-  greffe: string;
-  nature: string;
-  date_jugement: string;
+  type: string | null;
+  date: string | null;
   contenu: string;
-  url: string;
+  entreprise: PappersResultat;
+}
+
+/** Without `annee`, every known fiscal year. */
+export interface PappersComptesParams {
+  siren: string;
+  /** Comma-separated years. */
+  annee?: string | number;
+}
+
+export type PappersCompteAnnuel = { [field: string]: unknown } & Nullable<{
+  date_depot: string;
+  date_cloture: string;
+  type_comptes: string;
+  libelle_type_comptes: string;
+  /** `true` on a confidential filing, whose figures are withheld; else `null`. */
+  confidentialite: boolean;
+}> & {
+  sections: { libelle: string; liasses: PappersLiasse[] }[];
+  ratios: Record<string, number | null>;
+};
+
+export interface PappersLiasse {
+  code: string;
+  libelle: string | null;
+  colonnes: { libelle: string; valeur: number | null }[];
+}
+
+/** The filings of each fiscal year. */
+export type PappersComptes = Record<string, PappersCompteAnnuel[]>;
+
+export interface PappersRechercheDocumentsParams {
+  siren: string;
+  date_depot_document_min?: string;
+  date_depot_document_max?: string;
+  page?: number;
+  par_page?: number;
+}
+
+export interface PappersDocument {
+  type: "acte" | "comptes";
+  /** `null` when the filing cannot be downloaded. */
+  token: string | null;
+  date_depot: string | null;
+  titres: { type: string | null; decision: string | null }[];
+  mentions: unknown[];
+  entreprise: PappersResultat;
+}
+
+export type PappersAssociationParams = { id_association: string } | { siren: string } | { siret: string };
+
+export type PappersAssociation = { id_association: string; [field: string]: unknown } & Nullable<{
+  denomination: string;
+  siren: string;
+  siret: string;
+  objet: string;
+  date_creation: string;
+  position_activite: string;
 }>;
 
 export interface PappersPage<T> {

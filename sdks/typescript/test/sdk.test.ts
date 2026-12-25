@@ -544,6 +544,7 @@ const pdfRoutes: [string, (server: Clients) => Promise<Uint8Array>][] = [
   ["/v2/document/extrait_pappers?siren=780129987", (s) => s.v2().extraitPappers("780129987")],
   ["/v2/document/extrait_inpi?siren=780129987", (s) => s.v2().extraitInpi("780129987")],
   ["/v2/document/avis_situation_insee?siren=780129987", (s) => s.v2().avisSituationInsee("780129987")],
+  ["/v2/document/avis_situation_insee?siret=78012998703591", (s) => s.v2().avisSituationInsee("78012998703591")],
 ];
 for (const [url, download] of pdfRoutes) {
   test(`${url} returns the PDF bytes, or a typed error`, async (t) => {
@@ -557,9 +558,25 @@ for (const [url, download] of pdfRoutes) {
   });
 }
 
+test("v2 comptes, searchDocuments and association", async (t) => {
+  const accounts = { "2024": [{ date_cloture: "2024-12-31", sections: [], ratios: { BFR: null } }] };
+  const association = { id_association: "W393000078", denomination: null };
+  const documents = { resultats: [], total: 0, page: 1 };
+  const server = await serve(t, json(200, accounts), json(200, documents), json(200, association));
+  const pappers = server.v2();
+  assert.deepEqual(await pappers.comptes({ siren: "780129987", annee: "2023,2024" }), accounts);
+  assert.deepEqual(await pappers.searchDocuments({ siren: "780129987", par_page: 5 }), documents);
+  assert.deepEqual(await pappers.association({ id_association: "W393000078" }), association);
+  assert.deepEqual(server.requests.map((request) => request.url), [
+    "/v2/entreprise/comptes?siren=780129987&annee=2023%2C2024",
+    "/v2/recherche-documents?siren=780129987&par_page=5",
+    "/v2/association?id_association=W393000078",
+  ]);
+});
+
 test("v2 searchDirectors and searchPublications", async (t) => {
   const directors: PappersPage<PappersDirigeant> = {
-    resultats: [{ nom: "DUPONT", prenom: "Zoé", personne_morale: false, entreprise: { siren: "780129987" } }],
+    resultats: [{ nom: "DUPONT", prenom: "Zoé", personne_morale: false, nb_entreprises_total: 1, entreprises: [{ siren: "780129987" }] }],
     total: 1,
     page: 2,
   };
@@ -567,11 +584,10 @@ test("v2 searchDirectors and searchPublications", async (t) => {
     resultats: [
       {
         siren: "780129987",
-        nom_entreprise: "RENAULT SAS",
-        entreprises: [{ siren: "780129987", nom_entreprise: "RENAULT SAS" }, { siren: "552081317", nom_entreprise: null }],
-        type: "collective",
+        type: "Procédure collective",
         date: "2025-02-03",
-        contenu: null,
+        contenu: "Procédure collective",
+        entreprise: { siren: "780129987", nom_entreprise: "RENAULT SAS" },
       },
     ],
     total: 1,
@@ -580,7 +596,9 @@ test("v2 searchDirectors and searchPublications", async (t) => {
   const server = await serve(t, json(200, directors), json(200, publications));
   const found = await server.v2().searchDirectors({ q: "a&b", nom_dirigeant: "dupont", prenom_dirigeant: "zoé", page: 2, par_page: 5 });
   assert.deepEqual(found, directors);
-  assert.equal(found.resultats[0]?.entreprise?.siren, "780129987");
+  assert.equal(found.resultats[0]?.entreprises?.[0]?.siren, "780129987");
+  const legacy: PappersPublicationCompany = { siren: "780129987" };
+  assert.equal(legacy.nom_entreprise, undefined);
   const notices = await server.v2().searchPublications({
     q: "vente",
     siren: "780129987",
@@ -592,9 +610,7 @@ test("v2 searchDirectors and searchPublications", async (t) => {
   });
   assert.deepEqual(notices, publications);
   const [notice] = notices.resultats;
-  const companies: PappersPublicationCompany[] = notice?.entreprises ?? [];
-  assert.deepEqual([notice?.siren, notice?.nom_entreprise], ["780129987", "RENAULT SAS"]);
-  assert.deepEqual(companies.map((company) => company.siren), ["780129987", "552081317"]);
+  assert.equal(notice?.entreprise.nom_entreprise, "RENAULT SAS");
   assert.deepEqual(server.requests.map((request) => request.url), [
     "/v2/recherche-dirigeants?q=a%26b&nom_dirigeant=dupont&prenom_dirigeant=zo%C3%A9&page=2&par_page=5",
     "/v2/recherche-publications?q=vente&siren=780129987&type_publication=collective" +

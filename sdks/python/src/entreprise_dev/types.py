@@ -589,6 +589,7 @@ class PappersSuiviJetons(TypedDict):
 
 
 class PappersDirectorsParams(TypedDict, total=False):
+    siren: str  # instead of the names
     q: str
     nom_dirigeant: str
     prenom_dirigeant: str
@@ -609,33 +610,86 @@ class PappersPublicationsParams(TypedDict, total=False):
 class PappersDirigeant(TypedDict, total=False):
     personne_morale: PappersBoolean | None
     qualite: str | None
+    qualites: list[str] | None
     nom: str | None
     prenom: str | None
     nom_complet: str | None
-    siren: str | None
+    date_de_naissance_rgpd: str | None  # YYYY-MM: the exact birth date is never served
+    nationalite: str | None
+    siren: str | None  # legal entities only, like denomination
     denomination: str | None
-    entreprise: PappersEntreprise | None
+    nb_entreprises_total: int | None
+    entreprises: list[PappersEntreprise] | None
 
 
-class PappersPublicationCompany(TypedDict):
+class PappersPublicationCompany(TypedDict):  # deprecated: use PappersPublication["entreprise"]
     siren: str
     nom_entreprise: NotRequired[str | None]
 
 
-class PappersPublication(TypedDict, total=False):
-    siren: str | None
-    nom_entreprise: str | None
-    entreprises: list[PappersPublicationCompany] | None
-    numero_parution: str | None
-    numero_annonce: str | None
-    date: str | None
+class PappersPublication(TypedDict):
+    siren: str
     type: str | None
-    type_avis: str | None
-    greffe: str | None
-    nature: str | None
-    date_jugement: str | None
-    contenu: str | None
-    url: str | None
+    date: str | None
+    contenu: str
+    entreprise: PappersEntreprise
+
+
+class PappersColonne(TypedDict):
+    libelle: str
+    valeur: int | None
+
+
+class PappersLiasse(TypedDict):
+    code: str
+    libelle: str | None
+    colonnes: list[PappersColonne]
+
+
+class PappersSection(TypedDict):
+    libelle: str
+    liasses: list[PappersLiasse]
+
+
+class PappersCompteAnnuel(TypedDict, total=False):
+    date_depot: str | None
+    date_cloture: str | None
+    type_comptes: str | None
+    libelle_type_comptes: str | None
+    confidentialite: bool | None  # True on a confidential filing, whose figures are withheld
+    sections: list[PappersSection]
+    ratios: dict[str, float | None]
+
+
+class PappersDocumentsParams(TypedDict, total=False):
+    date_depot_document_min: str
+    date_depot_document_max: str
+    page: int
+    par_page: int
+
+
+class PappersTitre(TypedDict):
+    type: str | None
+    decision: str | None
+
+
+class PappersDocument(TypedDict):
+    type: Literal["acte", "comptes"]
+    token: str | None  # None when the filing cannot be downloaded
+    date_depot: str | None
+    titres: list[PappersTitre]
+    mentions: list[Any]
+    entreprise: PappersEntreprise
+
+
+class PappersAssociation(TypedDict, total=False):
+    id_association: str
+    denomination: str | None
+    siren: str | None
+    siret: str | None
+    objet: str | None
+    date_creation: str | None
+    position_activite: str | None
 
 
 class PappersPage(TypedDict, Generic[T]):

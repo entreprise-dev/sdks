@@ -714,9 +714,26 @@ def test_v1_pdfs(call, method, argument, path):
         call(server, method, argument)
 
 
+def test_pappers_accounts_documents_and_association(call_v2):
+    accounts = {"2024": [{"date_cloture": "2024-12-31", "sections": [], "ratios": {"BFR": None}}]}
+    documents = {"resultats": [], "total": 0, "page": 1}
+    association = {"id_association": "W393000078", "denomination": None}
+    server = Server(reply(200, accounts), reply(200, documents), reply(200, association), pdf_reply)
+    assert call_v2(server, "comptes", SIREN, annee="2023,2024") == accounts
+    assert call_v2(server, "search_documents", SIREN, par_page=5) == documents
+    assert call_v2(server, "association", id_association="W393000078") == association
+    assert call_v2(server, "avis_situation_insee", siret=SIRET) == PDF
+    assert [request.url.raw_path.decode() for request in server.requests] == [
+        f"/v2/entreprise/comptes?siren={SIREN}&annee=2023%2C2024",
+        f"/v2/recherche-documents?siren={SIREN}&par_page=5",
+        "/v2/association?id_association=W393000078",
+        f"/v2/document/avis_situation_insee?siret={SIRET}",
+    ]
+
+
 def test_pappers_directors_and_publications():
     directors: PappersPage[PappersDirigeant] = {
-        "resultats": [{"nom": "DUPONT", "personne_morale": False, "entreprise": {"siren": SIREN}}],
+        "resultats": [{"nom": "DUPONT", "personne_morale": False, "entreprises": [{"siren": SIREN}]}],
         "total": 1,
         "page": 1,
     }
@@ -724,14 +741,10 @@ def test_pappers_directors_and_publications():
         "resultats": [
             {
                 "siren": SIREN,
-                "nom_entreprise": "RENAULT SAS",
-                "entreprises": [
-                    {"siren": SIREN, "nom_entreprise": "RENAULT SAS"},
-                    {"siren": "552081317", "nom_entreprise": None},
-                ],
-                "type": "collective",
+                "type": "Procédure collective",
                 "date": "2025-02-03",
-                "contenu": None,
+                "contenu": "Procédure collective",
+                "entreprise": {"siren": SIREN, "nom_entreprise": "RENAULT SAS"},
             }
         ],
         "total": 1,
@@ -751,10 +764,10 @@ def test_pappers_directors_and_publications():
             par_page=5,
         )
         assert assert_type(notices, PappersPage[PappersPublication]) == publications
+        legacy: PappersPublicationCompany = {"siren": SIREN}
+        assert legacy.get("nom_entreprise") is None
         notice = notices["resultats"][0]
-        assert (notice.get("siren"), notice.get("nom_entreprise")) == (SIREN, "RENAULT SAS")
-        companies: list[PappersPublicationCompany] = notice.get("entreprises") or []
-        assert [company["siren"] for company in companies] == [SIREN, "552081317"]
+        assert notice["entreprise"].get("nom_entreprise") == "RENAULT SAS"
     assert [request.url.raw_path.decode() for request in server.requests] == [
         "/v2/recherche-dirigeants?q=a%26b&nom_dirigeant=dupont&prenom_dirigeant=zo%C3%A9",
         f"/v2/recherche-publications?q=vente&siren={SIREN}&type_publication=collective&date_publication_min=2025-01-01"

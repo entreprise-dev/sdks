@@ -1,12 +1,18 @@
 import { Transport, type ClientOptions } from "./transport.ts";
 import type {
+  PappersAssociation,
+  PappersAssociationParams,
+  PappersComptes,
+  PappersComptesParams,
   PappersDirigeant,
+  PappersDocument,
   PappersEntreprise,
   PappersEntrepriseParams,
   PappersPage,
   PappersPublication,
   PappersRecherche,
   PappersRechercheDirigeantsParams,
+  PappersRechercheDocumentsParams,
   PappersRechercheParams,
   PappersRecherchePublicationsParams,
   PappersSuggestions,
@@ -37,6 +43,20 @@ export class PappersClient {
 
   async searchPublications(params: PappersRecherchePublicationsParams): Promise<PappersPage<PappersPublication>> {
     return this.#transport.json({ path: "/recherche-publications", query: params, idempotent: false });
+  }
+
+  /** The documents filed by one company. */
+  async searchDocuments(params: PappersRechercheDocumentsParams): Promise<PappersPage<PappersDocument>> {
+    return this.#transport.json({ path: "/recherche-documents", query: params, idempotent: false });
+  }
+
+  /** The annual accounts, line by line, by fiscal year. */
+  async comptes(params: PappersComptesParams): Promise<PappersComptes> {
+    return this.#transport.json({ path: "/entreprise/comptes", query: params, idempotent: false });
+  }
+
+  async association(params: PappersAssociationParams): Promise<PappersAssociation> {
+    return this.#transport.json({ path: "/association", query: params, idempotent: false });
   }
 
   async suggestions(params: PappersSuggestionsParams): Promise<PappersSuggestions> {
@@ -72,9 +92,10 @@ export class PappersClient {
     return this.#pdf("/document/extrait_inpi", { siren });
   }
 
-  /** Returns the PDF bytes. */
-  async avisSituationInsee(siren: string): Promise<Uint8Array> {
-    return this.#pdf("/document/avis_situation_insee", { siren });
+  /** Returns the PDF bytes for the head office of a SIREN, or for the establishment of a SIRET. */
+  async avisSituationInsee(identifier: string): Promise<Uint8Array> {
+    const name = identifier.replace(/\s/g, "").length === 14 ? "siret" : "siren";
+    return this.#pdf("/document/avis_situation_insee", { [name]: identifier });
   }
 
   #pdf(path: string, query: object): Promise<Uint8Array> {

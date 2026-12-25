@@ -30,7 +30,7 @@ Keep the key on your server: never ship it in a browser bundle or a mobile app.
 
 ## Migrate from Pappers
 
-Change the base URL and the key. Core endpoints, paths and response schemas match. Filters we cannot apply, such as `region` or `capital_min`, return `400`: see [Pappers compatibility](https://entreprise.dev/docs/migration) and the [migration guide](https://entreprise.dev/migration.md).
+Change the base URL and the key. Core endpoints, paths and response schemas match. Filters we cannot apply, such as `capital_min`, return `400`: see [Pappers compatibility](https://entreprise.dev/docs/migration) and the [migration guide](https://entreprise.dev/migration.md).
 
 ```diff
 - const BASE_URL = "https://api.pappers.fr/v2";

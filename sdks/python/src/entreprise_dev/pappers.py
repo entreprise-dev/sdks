@@ -14,8 +14,12 @@ from ._transport import (
     checked_timeout,
 )
 from .types import (
+    PappersAssociation,
+    PappersCompteAnnuel,
     PappersDirectorsParams,
     PappersDirigeant,
+    PappersDocument,
+    PappersDocumentsParams,
     PappersEntreprise,
     PappersPage,
     PappersPublication,
@@ -70,8 +74,31 @@ class PappersClient:
         return self._transport.json(route)
 
     def search_publications(self, **params: Unpack[PappersPublicationsParams]) -> PappersPage[PappersPublication]:
-        route: Route[PappersPage[PappersPublication]] = Route(
-            "/recherche-publications", query=params, idempotent=False
+        route: Route[PappersPage[PappersPublication]] = Route("/recherche-publications", query=params, idempotent=False)
+        return self._transport.json(route)
+
+    def search_documents(self, siren: str, **params: Unpack[PappersDocumentsParams]) -> PappersPage[PappersDocument]:
+        """The documents filed by one company."""
+        route: Route[PappersPage[PappersDocument]] = Route(
+            "/recherche-documents", query={"siren": siren, **params}, idempotent=False
+        )
+        return self._transport.json(route)
+
+    def comptes(self, siren: str, *, annee: str | int | None = None) -> dict[str, list[PappersCompteAnnuel]]:
+        """The annual accounts by fiscal year; `annee` is a comma-separated list of years."""
+        route: Route[dict[str, list[PappersCompteAnnuel]]] = Route(
+            "/entreprise/comptes", query={"siren": siren, "annee": annee}, idempotent=False
+        )
+        return self._transport.json(route)
+
+    def association(
+        self, *, id_association: str | None = None, siren: str | None = None, siret: str | None = None
+    ) -> PappersAssociation:
+        """Takes one identifier."""
+        route: Route[PappersAssociation] = Route(
+            "/association",
+            query={"id_association": id_association, "siren": siren, "siret": siret},
+            idempotent=False,
         )
         return self._transport.json(route)
 
@@ -104,9 +131,9 @@ class PappersClient:
         """Returns the PDF bytes of the same summary, which is not the official INPI extract."""
         return self._pdf("/document/extrait_inpi", {"siren": siren})
 
-    def avis_situation_insee(self, siren: str) -> bytes:
-        """Returns the PDF bytes."""
-        return self._pdf("/document/avis_situation_insee", {"siren": siren})
+    def avis_situation_insee(self, siren: str | None = None, *, siret: str | None = None) -> bytes:
+        """Returns the PDF bytes for the head office of `siren`, or for the establishment `siret`."""
+        return self._pdf("/document/avis_situation_insee", {"siren": siren, "siret": siret})
 
     def _pdf(self, path: str, query: Mapping[str, Any]) -> bytes:
         route: Route[bytes] = Route(path, query=query, accept="application/pdf", idempotent=False)
@@ -159,8 +186,33 @@ class AsyncPappersClient:
         return await self._transport.json(route)
 
     async def search_publications(self, **params: Unpack[PappersPublicationsParams]) -> PappersPage[PappersPublication]:
-        route: Route[PappersPage[PappersPublication]] = Route(
-            "/recherche-publications", query=params, idempotent=False
+        route: Route[PappersPage[PappersPublication]] = Route("/recherche-publications", query=params, idempotent=False)
+        return await self._transport.json(route)
+
+    async def search_documents(
+        self, siren: str, **params: Unpack[PappersDocumentsParams]
+    ) -> PappersPage[PappersDocument]:
+        """The documents filed by one company."""
+        route: Route[PappersPage[PappersDocument]] = Route(
+            "/recherche-documents", query={"siren": siren, **params}, idempotent=False
+        )
+        return await self._transport.json(route)
+
+    async def comptes(self, siren: str, *, annee: str | int | None = None) -> dict[str, list[PappersCompteAnnuel]]:
+        """The annual accounts by fiscal year; `annee` is a comma-separated list of years."""
+        route: Route[dict[str, list[PappersCompteAnnuel]]] = Route(
+            "/entreprise/comptes", query={"siren": siren, "annee": annee}, idempotent=False
+        )
+        return await self._transport.json(route)
+
+    async def association(
+        self, *, id_association: str | None = None, siren: str | None = None, siret: str | None = None
+    ) -> PappersAssociation:
+        """Takes one identifier."""
+        route: Route[PappersAssociation] = Route(
+            "/association",
+            query={"id_association": id_association, "siren": siren, "siret": siret},
+            idempotent=False,
         )
         return await self._transport.json(route)
 
@@ -195,9 +247,9 @@ class AsyncPappersClient:
         """Returns the PDF bytes of the same summary, which is not the official INPI extract."""
         return await self._pdf("/document/extrait_inpi", {"siren": siren})
 
-    async def avis_situation_insee(self, siren: str) -> bytes:
-        """Returns the PDF bytes."""
-        return await self._pdf("/document/avis_situation_insee", {"siren": siren})
+    async def avis_situation_insee(self, siren: str | None = None, *, siret: str | None = None) -> bytes:
+        """Returns the PDF bytes for the head office of `siren`, or for the establishment `siret`."""
+        return await self._pdf("/document/avis_situation_insee", {"siren": siren, "siret": siret})
 
     async def _pdf(self, path: str, query: Mapping[str, Any]) -> bytes:
         route: Route[bytes] = Route(path, query=query, accept="application/pdf", idempotent=False)
