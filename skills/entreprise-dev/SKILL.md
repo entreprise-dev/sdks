@@ -145,9 +145,11 @@ A watch follows one company; an alert follows every company matching its filters
 }
 ```
 
-- `event_types`: `creation`, `procedure_collective`, `cession_fonds`, `director_changed`, `status_changed`, `capital_changed`.
+- `event_types`: `creation`, `procedure_collective`, `cession_fonds`, `director_changed`, `status_changed`, `capital_changed`, `depot_comptes`, `registry_changed`.
 - Filters are cumulative: `naf_prefixes` (max 20), `departements` (max 30), `capital_min_euros`. Without any, `"wildcard": true` is required.
 - `channel_type`: `webhook` with `webhook_id` only (event `alert.matched`), or `email` with `email_to` only. `frequency`: `realtime` (webhook default) or `daily` (email default).
+- `alert.matched` data also describes the BODACC notice: `notice_status` (`published`, `corrected`, `cancelled`), `notice_id`, `related_notice_id` (the notice corrected or cancelled), `notice_url`, `notice_date`, `tribunal`, `notice_excerpt`, `modification_topics`, `deposit`. Absent when unknown.
+- Watch webhook `event_types`: `company.ceased`, `company.collective_procedure`, `company.business_sale`, `company.accounts_deposited`, `company.registry_changed`, `company.notice_corrected`, `company.notice_cancelled`, `company.director_changed`, `company.financials_filed`, `company.document_filed`, `company.capital_changed`, or `*` (default). BODACC events carry `notice_ids` and `notices`; `company.registry_changed` adds `changes` and `modification_topics`. An unknown name is accepted but never fires.
 
 | Action | MCP tool | CLI |
 | --- | --- | --- |

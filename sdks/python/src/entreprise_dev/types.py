@@ -262,6 +262,7 @@ class BodaccNotice(TypedDict):
     depot: NotRequired[BodaccDepot]
     vente: NotRequired[BodaccVente]
     modification: NotRequired[str]
+    modification_topics: NotRequired[list[str]]
     date_cessation_activite: NotRequired[str]
     date_debut_activite: NotRequired[str]
     avis_precedent: NotRequired[BodaccRef]
@@ -481,10 +482,16 @@ class CourtDecisionsResponse(TypedDict):
 WebhookEvent = Literal[
     "company.ceased",
     "company.collective_procedure",
+    "company.business_sale",
+    "company.accounts_deposited",
+    "company.registry_changed",
+    "company.notice_corrected",
+    "company.notice_cancelled",
     "company.director_changed",
     "company.financials_filed",
     "company.document_filed",
     "company.capital_changed",
+    "alert.matched",  # sent for a saved alert, whatever `event_types` the webhook lists
     "*",
 ]
 
@@ -523,6 +530,8 @@ AlertEventType = Literal[
     "director_changed",
     "status_changed",
     "capital_changed",
+    "depot_comptes",
+    "registry_changed",
 ]
 AlertChannel = Literal["webhook", "email"]
 AlertFrequency = Literal["realtime", "daily"]

@@ -13,7 +13,9 @@ import {
 } from "../src/index.ts";
 import type {
   CourtDecisionsResponse,
+  AlertEventType,
   CreateAlertParams,
+  WebhookEvent,
   ApiResponse,
   BodaccNotice,
   CompanyProperties,
@@ -76,9 +78,35 @@ async function failure(promise: Promise<unknown>): Promise<EntrepriseError> {
   return error;
 }
 
+// A record must name every member of the union, and nothing else.
+const webhookEvents = Object.keys({
+  "company.ceased": true,
+  "company.collective_procedure": true,
+  "company.business_sale": true,
+  "company.accounts_deposited": true,
+  "company.registry_changed": true,
+  "company.notice_corrected": true,
+  "company.notice_cancelled": true,
+  "company.director_changed": true,
+  "company.financials_filed": true,
+  "company.document_filed": true,
+  "company.capital_changed": true,
+  "alert.matched": true,
+} satisfies Record<WebhookEvent, true>) as WebhookEvent[];
+const alertEvents = Object.keys({
+  creation: true,
+  procedure_collective: true,
+  cession_fonds: true,
+  director_changed: true,
+  status_changed: true,
+  capital_changed: true,
+  depot_comptes: true,
+  registry_changed: true,
+} satisfies Record<AlertEventType, true>) as AlertEventType[];
+
 const alertParams: CreateAlertParams = {
   name: "Insolvencies in Paris",
-  event_types: ["procedure_collective"],
+  event_types: alertEvents,
   departements: ["75"],
   channel_type: "email",
   email_to: "a@b.fr",
@@ -125,6 +153,12 @@ const v1Routes: [string, (client: EntrepriseClient) => Promise<unknown>, string,
   ["getDocuments", (c) => c.getDocuments("780129987"), "GET /v1/companies/780129987/documents"],
   ["listWebhooks", (c) => c.listWebhooks(), "GET /v1/webhooks"],
   ["createWebhook", (c) => c.createWebhook({ url: "https://a.test" }), "POST /v1/webhooks", { url: "https://a.test" }],
+  [
+    "createWebhook events",
+    (c) => c.createWebhook({ url: "https://a.test", event_types: webhookEvents }),
+    "POST /v1/webhooks",
+    { url: "https://a.test", event_types: webhookEvents },
+  ],
   ["deleteWebhook", (c) => c.deleteWebhook("../api-keys/1"), "DELETE /v1/webhooks/..%2Fapi-keys%2F1"],
   ["listWatches", (c) => c.listWatches(), "GET /v1/watches"],
   [
@@ -523,7 +557,7 @@ const DECISIONS: CourtDecisionsPage = {
 const NOTICES: BodaccNotice[] = [
   { id: "C1", famille: "dpc", depot: { date_cloture: "2025-12-31", type_depot: "Comptes annuels", descriptif: "d", confidentiel: true } },
   {
-    id: "A2", famille: "vente", date_debut_activite: "2026-01-01", modification: "m",
+    id: "A2", famille: "vente", date_debut_activite: "2026-01-01", modification: "m", modification_topics: ["head_office", "capital"],
     vente: {
       categorie: "c", origine_fonds: "o", prix_euros: 150_000, devise: "EUR", date_acte: "2025-12-20",
       publicite_legale: "p", opposition: "o", vendeurs: [{ denomination: "V", siren: "780129987" }], acquereurs: [{ denomination: "A" }],
@@ -544,6 +578,8 @@ test("v1 BODACC notices are typed and paginated", async (t) => {
   );
   const first: ApiResponse<BodaccNotice[]> = await server.v1().getBodacc("780129987", { limit: 3 });
   assert.deepEqual(first.data, NOTICES);
+  const topics: string[] | undefined = first.data[1]!.modification_topics;
+  assert.deepEqual(topics, ["head_office", "capital"]);
   const closing: string | undefined = first.data[0]?.depot?.date_cloture;
   const price: number | undefined = first.data[1]?.vente?.prix_euros;
   assert.deepEqual([closing, price, first.meta.total, first.meta.truncated], ["2025-12-31", 150_000, 4, true]);

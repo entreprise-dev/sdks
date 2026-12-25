@@ -193,9 +193,20 @@ client.create_watch("780129987", webhook_id=webhook["id"])
 
 Store `webhook["signing_secret"]`: it is returned once. Then [verify every signature](https://entreprise.dev/webhooks.md) before parsing a delivery.
 
+`WebhookEvent` lists every event. Notice events carry the BODACC notices in `data.notices`, with their status, court, excerpt and link:
+
+| Event | Sent when |
+| --- | --- |
+| `company.ceased`, `company.director_changed`, `company.capital_changed` | The company closes, its directors or its capital change |
+| `company.collective_procedure`, `company.business_sale`, `company.accounts_deposited` | BODACC publishes an insolvency, a business sale or an accounts filing |
+| `company.registry_changed` | The name, legal form, head office or activity changes, or BODACC announces such a change |
+| `company.notice_corrected`, `company.notice_cancelled` | BODACC corrects or cancels a notice, named in `related_notice_id` |
+| `company.financials_filed`, `company.document_filed` | A later fiscal year or a public document is available |
+| `alert.matched` | A saved alert matches, whatever `event_types` the webhook lists |
+
 ### Alerts
 
-Follow a market instead of a list of companies. A company must match every filter, and you are notified of each match. Alerts and deliveries cost 0 credits.
+Follow a market instead of a list of companies. A company must match every filter, and you are notified of each match. Alerts and deliveries cost 0 credits. `event_types` accepts `creation`, `procedure_collective`, `cession_fonds`, `director_changed`, `status_changed`, `capital_changed`, `depot_comptes` and `registry_changed`.
 
 ```python
 alert = client.create_alert(

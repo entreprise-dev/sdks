@@ -316,6 +316,7 @@ export interface BodaccNotice {
   depot?: BodaccDepot;
   vente?: BodaccVente;
   modification?: string;
+  modification_topics?: string[];
   date_cessation_activite?: string;
   date_debut_activite?: string;
   avis_precedent?: BodaccRef;
@@ -501,10 +502,17 @@ export interface CourtDecisionsResponse {
 export type WebhookEvent =
   | "company.ceased"
   | "company.collective_procedure"
+  | "company.business_sale"
+  | "company.accounts_deposited"
+  | "company.registry_changed"
+  | "company.notice_corrected"
+  | "company.notice_cancelled"
   | "company.director_changed"
   | "company.financials_filed"
   | "company.document_filed"
-  | "company.capital_changed";
+  | "company.capital_changed"
+  /** Sent for a saved alert, whatever `event_types` the webhook lists. */
+  | "alert.matched";
 
 export interface CreateWebhookParams {
   /** Public `https://` address. */
@@ -562,7 +570,9 @@ export type AlertEventType =
   | "cession_fonds"
   | "director_changed"
   | "status_changed"
-  | "capital_changed";
+  | "capital_changed"
+  | "depot_comptes"
+  | "registry_changed";
 
 export type AlertFrequency = "realtime" | "daily";
 

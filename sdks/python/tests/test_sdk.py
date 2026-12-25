@@ -36,6 +36,7 @@ from entreprise_dev import (
 )
 from entreprise_dev.types import (
     AdministrativeDecision,
+    AlertEventType,
     CollectiveAgreement,
     CompanySignals,
     ContractParty,
@@ -56,6 +57,7 @@ from entreprise_dev.types import (
     PropertyPremises,
     PublicContract,
     TitleHolder,
+    WebhookEvent,
 )
 
 SIREN = "780129987"
@@ -68,6 +70,34 @@ ALERT = {
     "email_to": "a@b.fr",
 }
 OK = {"data": {}, "meta": {}}
+
+
+def test_event_types_match_the_api():
+    assert get_args(AlertEventType) == (
+        "creation",
+        "procedure_collective",
+        "cession_fonds",
+        "director_changed",
+        "status_changed",
+        "capital_changed",
+        "depot_comptes",
+        "registry_changed",
+    )
+    assert get_args(WebhookEvent) == (
+        "company.ceased",
+        "company.collective_procedure",
+        "company.business_sale",
+        "company.accounts_deposited",
+        "company.registry_changed",
+        "company.notice_corrected",
+        "company.notice_cancelled",
+        "company.director_changed",
+        "company.financials_filed",
+        "company.document_filed",
+        "company.capital_changed",
+        "alert.matched",
+        "*",
+    )
 
 
 class Server:
@@ -769,6 +799,7 @@ NOTICES: list[BodaccNotice] = [
         "famille": "vente",
         "date_debut_activite": "2026-01-01",
         "modification": "m",
+        "modification_topics": ["head_office", "capital"],
         "vente": {
             "categorie": "c",
             "origine_fonds": "o",
@@ -817,6 +848,7 @@ def test_bodacc_types():
     assert assert_type(page["meta"]["total"], int) == 3
     assert assert_type(page["data"][0]["depot"]["date_cloture"], str) == "2025-12-31"
     assert assert_type(page["data"][1]["vente"]["prix_euros"], int) == 150_000
+    assert assert_type(page["data"][1]["modification_topics"], list[str]) == ["head_office", "capital"]
 
 
 def test_intelligence_types():
