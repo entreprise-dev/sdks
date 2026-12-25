@@ -14,6 +14,7 @@ import {
 import type {
   CreateAlertParams,
   ApiResponse,
+  BodaccNotice,
   CompanySignals,
   CourtDecisionsPage,
   PappersDirigeant,
@@ -80,6 +81,13 @@ const v1Routes: [string, (client: EntrepriseClient) => Promise<unknown>, string,
   ["getDirectors", (c) => c.getDirectors("780129987"), "GET /v1/companies/780129987/directors"],
   ["getFinancials", (c) => c.getFinancials("780129987"), "GET /v1/companies/780129987/financials"],
   ["getBodacc", (c) => c.getBodacc("780129987"), "GET /v1/companies/780129987/bodacc"],
+  [
+    "getBodacc page",
+    (c) => c.getBodacc("780129987", {
+      limit: 500, cursor: "2026-11-10|A1", famille: "dpc", date_min: "2020-01-01", date_max: "2026-12-31",
+    }),
+    "GET /v1/companies/780129987/bodacc?limit=500&cursor=2026-11-10%7CA1&famille=dpc&date_min=2020-01-01&date_max=2026-12-31",
+  ],
   ["getCompanySignals", (c) => c.getCompanySignals("780129987"), "GET /v1/companies/780129987/signals"],
   [
     "getCompanySignals offline",
@@ -483,6 +491,38 @@ const DECISIONS: CourtDecisionsPage = {
     url: "https://www.courdecassation.fr/decision/5fca",
   }],
 };
+
+const NOTICES: BodaccNotice[] = [
+  { id: "C1", famille: "dpc", depot: { date_cloture: "2025-12-31", type_depot: "Comptes annuels", descriptif: "d", confidentiel: true } },
+  {
+    id: "A2", famille: "vente", date_debut_activite: "2026-01-01", modification: "m",
+    vente: {
+      categorie: "c", origine_fonds: "o", prix_euros: 150_000, devise: "EUR", date_acte: "2025-12-20",
+      publicite_legale: "p", opposition: "o", vendeurs: [{ denomination: "V", siren: "780129987" }], acquereurs: [{ denomination: "A" }],
+    },
+  },
+  {
+    id: "A3", famille: "collective", famille_jugement: "f", type_jugement: "annulation", date_cessation_activite: "2025-11-30",
+    avis_precedent: { publication: "A", numero_parution: "20250001", date_parution: "2025-01-02", numero_annonce: "7" },
+    annule_par: "A9",
+  },
+];
+
+test("v1 BODACC notices are typed and paginated", async (t) => {
+  const server = await serve(
+    t,
+    json(200, { data: NOTICES, meta: { total: 4, truncated: true, next_cursor: "c2" } }),
+    json(200, { data: [{ id: "A4" }], meta: { total: 4, truncated: false } }),
+  );
+  const first: ApiResponse<BodaccNotice[]> = await server.v1().getBodacc("780129987", { limit: 3 });
+  assert.deepEqual(first.data, NOTICES);
+  const closing: string | undefined = first.data[0]?.depot?.date_cloture;
+  const price: number | undefined = first.data[1]?.vente?.prix_euros;
+  assert.deepEqual([closing, price, first.meta.total, first.meta.truncated], ["2025-12-31", 150_000, 4, true]);
+  const last = await server.v1().getBodacc("780129987", { limit: 3, cursor: first.meta.next_cursor! });
+  assert.equal(last.meta.next_cursor, undefined);
+  assert.equal(server.requests[1]!.url, "/v1/companies/780129987/bodacc?limit=3&cursor=c2");
+});
 
 test("v1 signals and court decisions are typed", async (t) => {
   const server = await serve(t, json(200, { data: SIGNALS, meta: {} }), json(200, { data: DECISIONS, meta: {} }));

@@ -8,6 +8,12 @@ export interface ResponseMeta {
   /** True when a live source missed its time budget. */
   partial?: boolean;
   provenance?: ProvenanceClaim[];
+  /** On paginated lists: every item that matches the filters. */
+  total?: number;
+  /** On paginated lists: true when more items follow this page. */
+  truncated?: boolean;
+  /** Pass it back as `cursor` to read the next page. */
+  next_cursor?: string | null;
   [field: string]: unknown;
 }
 
@@ -32,6 +38,19 @@ export interface GetCompanyOptions {
 export interface CompanySignalsOptions {
   /** Defaults to true on the server. */
   live?: boolean;
+}
+
+export interface BodaccListOptions {
+  /** Default 100, maximum 500. */
+  limit?: number;
+  /** Opaque `meta.next_cursor` of the previous page. */
+  cursor?: string;
+  /** `collective`, `dpc`, `creation`, `modification`, `vente`, `radiation`... */
+  famille?: string;
+  /** Earliest publication date, `YYYY-MM-DD`. */
+  date_min?: string;
+  /** Latest publication date, `YYYY-MM-DD`. */
+  date_max?: string;
 }
 
 export interface CourtDecisionsOptions {
@@ -202,6 +221,42 @@ export interface FinancialAccount {
   [ratio: string]: string | number | boolean | null | undefined;
 }
 
+/** Annual accounts filing. */
+export interface BodaccDepot {
+  /** Fiscal year end, `YYYY-MM-DD`. */
+  date_cloture?: string;
+  type_depot?: string;
+  descriptif?: string;
+  confidentiel?: boolean;
+}
+
+/** Seller or buyer of a business. */
+export interface BodaccParty {
+  denomination?: string;
+  siren?: string;
+}
+
+/** Sale or transfer of a business. */
+export interface BodaccVente {
+  categorie?: string;
+  origine_fonds?: string;
+  prix_euros?: number;
+  devise?: string;
+  date_acte?: string;
+  publicite_legale?: string;
+  opposition?: string;
+  vendeurs?: BodaccParty[];
+  acquereurs?: BodaccParty[];
+}
+
+/** Earlier notice that this one corrects or cancels. */
+export interface BodaccRef {
+  publication?: string;
+  numero_parution?: string;
+  date_parution?: string;
+  numero_annonce?: string;
+}
+
 export interface BodaccNotice {
   id: string;
   numero_parution?: string | null;
@@ -214,6 +269,16 @@ export interface BodaccNotice {
   date_jugement?: string | null;
   contenu?: string | null;
   url?: string | null;
+  famille_jugement?: string;
+  type_jugement?: string;
+  depot?: BodaccDepot;
+  vente?: BodaccVente;
+  modification?: string;
+  date_cessation_activite?: string;
+  date_debut_activite?: string;
+  avis_precedent?: BodaccRef;
+  /** Id of the later notice that cancels this one. */
+  annule_par?: string;
 }
 
 /** Collective agreement. */

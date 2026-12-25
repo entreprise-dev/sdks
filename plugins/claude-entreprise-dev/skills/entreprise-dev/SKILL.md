@@ -83,7 +83,8 @@ Lookups, searches and PDFs are charged on success only: an error costs 0.
 | Endpoint | Scope | Credits |
 | --- | --- | --- |
 | `GET /v1/companies/{siren}` (`?live=true` adds directors, accounts, filings) | `companies:read` | 1 |
-| `GET /v1/companies/{siren}/directors`, `/financials`, `/bodacc`, `/documents` | `companies:read` | 1 |
+| `GET /v1/companies/{siren}/directors`, `/financials`, `/documents` | `companies:read` | 1 |
+| `GET /v1/companies/{siren}/bodacc?limit=100&cursor=&famille=&date_min=&date_max=` | `companies:read` | 1 per page |
 | `GET /v1/companies/{siren}/signals` | `companies:read` | 1 |
 | `GET /v1/companies/{siren}/court-decisions?page=0&page_size=10` | `companies:read` | 1 |
 | `GET /v1/companies/{siren}/fiche.pdf`, `/avis-sirene.pdf` | `companies:read` | 1 |
@@ -105,6 +106,8 @@ Lookups, searches and PDFs are charged on success only: an error costs 0.
 | `GET /v2/recherche`, `/v2/recherche-dirigeants`, `/v2/recherche-publications` | `search:read` | 1 |
 | `GET /v2/suggestions` | `search:read` | 0 |
 | `GET /v2/suivi-jetons` | any key | 0 |
+
+BODACC history is complete and newest first. `limit` is 500 at most; while `meta.truncated` is `true`, pass `meta.next_cursor` back as `cursor` with the same filters. `depot.date_cloture` is an ISO date and `depot.confidentiel` flags confidential accounts. Skip notices that carry `annule_par`: a later notice cancels them.
 
 `/v1` answers `{data, meta}`, except `/v1/search`: `{total, page, per_page, next_cursor, sirens, cards, facets}`.
 

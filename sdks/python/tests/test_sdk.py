@@ -14,6 +14,7 @@ from entreprise_dev import (
     AsyncEntrepriseClient,
     AsyncPappersClient,
     AuthenticationError,
+    BodaccNotice,
     EntrepriseClient,
     EntrepriseError,
     NotFoundError,
@@ -147,6 +148,20 @@ def sleeps(monkeypatch):
         ("get_directors", [SIREN], {}, f"GET /v1/companies/{SIREN}/directors", None),
         ("get_financials", [SIREN], {}, f"GET /v1/companies/{SIREN}/financials", None),
         ("get_bodacc", [SIREN], {}, f"GET /v1/companies/{SIREN}/bodacc", None),
+        (
+            "get_bodacc",
+            [SIREN],
+            {
+                "limit": 500,
+                "cursor": "2026-11-10|A1",
+                "famille": "dpc",
+                "date_min": "2020-01-01",
+                "date_max": "2026-12-31",
+            },
+            f"GET /v1/companies/{SIREN}/bodacc"
+            "?limit=500&cursor=2026-11-10%7CA1&famille=dpc&date_min=2020-01-01&date_max=2026-12-31",
+            None,
+        ),
         ("get_company_signals", [SIREN], {}, f"GET /v1/companies/{SIREN}/signals?live=true", None),
         ("get_company_signals", [SIREN], {"live": False}, f"GET /v1/companies/{SIREN}/signals?live=false", None),
         (
@@ -605,6 +620,72 @@ DECISIONS: CourtDecisionsPage = {
 @pytest.mark.parametrize(("method", "data"), [("get_company_signals", SIGNALS), ("get_court_decisions", DECISIONS)])
 def test_intelligence_payloads(call, method, data):
     assert call(Server(reply(200, {"data": data, "meta": {}})), method, SIREN)["data"] == data
+
+
+NOTICES: list[BodaccNotice] = [
+    {
+        "id": "C1",
+        "famille": "dpc",
+        "depot": {
+            "date_cloture": "2025-12-31",
+            "type_depot": "Comptes annuels",
+            "descriptif": "d",
+            "confidentiel": True,
+        },
+    },
+    {
+        "id": "A2",
+        "famille": "vente",
+        "date_debut_activite": "2026-01-01",
+        "modification": "m",
+        "vente": {
+            "categorie": "c",
+            "origine_fonds": "o",
+            "prix_euros": 150_000,
+            "devise": "EUR",
+            "date_acte": "2025-12-20",
+            "publicite_legale": "p",
+            "opposition": "o",
+            "vendeurs": [{"denomination": "V", "siren": SIREN}],
+            "acquereurs": [{"denomination": "A"}],
+        },
+    },
+    {
+        "id": "A3",
+        "famille": "collective",
+        "famille_jugement": "f",
+        "type_jugement": "annulation",
+        "date_cessation_activite": "2025-11-30",
+        "avis_precedent": {
+            "publication": "A",
+            "numero_parution": "20250001",
+            "date_parution": "2025-01-02",
+            "numero_annonce": "7",
+        },
+        "annule_par": "A9",
+    },
+]
+
+
+def test_bodacc_notices_and_pagination(call):
+    server = Server(
+        reply(200, {"data": NOTICES, "meta": {"total": 4, "truncated": True, "next_cursor": "c2"}}),
+        reply(200, {"data": [{"id": "A4"}], "meta": {"total": 4, "truncated": False}}),
+    )
+    first = call(server, "get_bodacc", SIREN, limit=3)
+    assert first["data"] == NOTICES
+    last = call(server, "get_bodacc", SIREN, limit=3, cursor=first["meta"]["next_cursor"])
+    assert last["meta"] == {"total": 4, "truncated": False}
+    assert server.requests[0].url.query == b"limit=3"
+
+
+def test_bodacc_types():
+    server = Server(reply(200, {"data": NOTICES, "meta": {"total": 3}}))
+    with EntrepriseClient("ent_test", transport=httpx.MockTransport(server)) as client:
+        page = client.get_bodacc(SIREN)
+    assert assert_type(page["meta"]["total"], int) == 3
+    assert assert_type(page["data"][0]["depot"]["date_cloture"], str) == "2025-12-31"
+    assert assert_type(page["data"][1]["vente"]["prix_euros"], int) == 150_000
 
 
 def test_intelligence_types():

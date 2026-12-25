@@ -16,6 +16,7 @@ from .types import (
     AccountUsage,
     AlertDelivery,
     ApiResponse,
+    BodaccListParams,
     BodaccNotice,
     BulkWatchResult,
     CompanyCard,
@@ -94,8 +95,9 @@ class EntrepriseClient:
     def get_financials(self, siren: str) -> ApiResponse[list[FinancialAccount]]:
         return self._transport.json(_routes.financials(siren))
 
-    def get_bodacc(self, siren: str) -> ApiResponse[list[BodaccNotice]]:
-        return self._transport.json(_routes.bodacc(siren))
+    def get_bodacc(self, siren: str, **params: Unpack[BodaccListParams]) -> ApiResponse[list[BodaccNotice]]:
+        """Newest first. Pass `meta.next_cursor` as `cursor` to read the full history."""
+        return self._transport.json(_routes.bodacc(siren, params))
 
     def get_documents(self, siren: str) -> ApiResponse[list[DownloadableDocument]]:
         """Pass a filing's `download_token` to `download_document` within 15 minutes."""
@@ -222,8 +224,9 @@ class AsyncEntrepriseClient:
     async def get_financials(self, siren: str) -> ApiResponse[list[FinancialAccount]]:
         return await self._transport.json(_routes.financials(siren))
 
-    async def get_bodacc(self, siren: str) -> ApiResponse[list[BodaccNotice]]:
-        return await self._transport.json(_routes.bodacc(siren))
+    async def get_bodacc(self, siren: str, **params: Unpack[BodaccListParams]) -> ApiResponse[list[BodaccNotice]]:
+        """Newest first. Pass `meta.next_cursor` as `cursor` to read the full history."""
+        return await self._transport.json(_routes.bodacc(siren, params))
 
     async def get_documents(self, siren: str) -> ApiResponse[list[DownloadableDocument]]:
         """Pass a filing's `download_token` to `download_document` within 15 minutes."""

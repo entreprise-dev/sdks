@@ -3,6 +3,7 @@ import type {
   AccountUsage,
   AlertDelivery,
   ApiResponse,
+  BodaccListOptions,
   BodaccNotice,
   BulkWatchParams,
   BulkWatchResult,
@@ -93,8 +94,9 @@ export class EntrepriseClient {
     return this.#transport.json({ path: companyPath(siren, "/financials"), idempotent: false });
   }
 
-  async getBodacc(siren: string): Promise<ApiResponse<BodaccNotice[]>> {
-    return this.#transport.json({ path: companyPath(siren, "/bodacc"), idempotent: false });
+  /** Newest first. Pass `meta.next_cursor` as `cursor` to read the full history. */
+  async getBodacc(siren: string, options: BodaccListOptions = {}): Promise<ApiResponse<BodaccNotice[]>> {
+    return this.#transport.json({ path: companyPath(siren, "/bodacc"), query: options, idempotent: false });
   }
 
   /** Pass a filing's `download_token` to `downloadDocument` within 15 minutes. */

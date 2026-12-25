@@ -200,7 +200,8 @@ print(result["added"], result["skipped"], result["invalid"])
 | --- | --- |
 | `get_company(siren, live=True)` | Profile enriched from the official registers |
 | `get_establishment(siret)` | One establishment |
-| `get_directors`, `get_financials`, `get_bodacc` | One section of the profile |
+| `get_directors`, `get_financials` | One section of the profile |
+| `get_bodacc(siren, limit=100, cursor=None, famille=None, date_min=None, date_max=None)` | BODACC notices, newest first. Pass `meta.next_cursor` as `cursor` for the next page |
 | `get_court_decisions(siren, page=0, page_size=10)` | Judilibre decisions, `page` starts at 0 |
 | `download_avis_sirene_pdf(siren)` | SIRENE status notice |
 | `list_webhooks`, `delete_webhook`, `list_watches`, `delete_watch`, `list_alerts`, `delete_alert` | Monitoring |

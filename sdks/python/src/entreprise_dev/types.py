@@ -23,6 +23,17 @@ class ResponseMeta(TypedDict, total=False):
     latency_ms: float
     partial: bool  # true when a live source missed its time budget
     provenance: list[ProvenanceClaim]
+    total: int  # on paginated lists: every item that matches the filters
+    truncated: bool  # on paginated lists: true when more items follow this page
+    next_cursor: str | None  # pass it back as `cursor` to read the next page
+
+
+class BodaccListParams(TypedDict, total=False):
+    limit: int  # default 100, maximum 500
+    cursor: str | None  # opaque `meta.next_cursor` of the previous page
+    famille: str | None  # `collective`, `dpc`, `creation`, `modification`, `vente`, `radiation`...
+    date_min: str | None  # earliest publication date, `YYYY-MM-DD`
+    date_max: str | None
 
 
 class ApiResponse(TypedDict, Generic[T]):
@@ -160,6 +171,45 @@ class FinancialAccount(TypedDict):
     # Financial ratios are extra top-level keys.
 
 
+class BodaccDepot(TypedDict, total=False):
+    """Annual accounts filing."""
+
+    date_cloture: str  # fiscal year end, `YYYY-MM-DD`
+    type_depot: str
+    descriptif: str
+    confidentiel: bool
+
+
+class BodaccParty(TypedDict, total=False):
+    """Seller or buyer of a business."""
+
+    denomination: str
+    siren: str
+
+
+class BodaccVente(TypedDict, total=False):
+    """Sale or transfer of a business."""
+
+    categorie: str
+    origine_fonds: str
+    prix_euros: int
+    devise: str
+    date_acte: str
+    publicite_legale: str
+    opposition: str
+    vendeurs: list[BodaccParty]
+    acquereurs: list[BodaccParty]
+
+
+class BodaccRef(TypedDict, total=False):
+    """Earlier notice that this one corrects or cancels."""
+
+    publication: str
+    numero_parution: str
+    date_parution: str
+    numero_annonce: str
+
+
 class BodaccNotice(TypedDict):
     id: str
     numero_parution: NotRequired[str | None]
@@ -172,6 +222,15 @@ class BodaccNotice(TypedDict):
     date_jugement: NotRequired[str | None]
     contenu: NotRequired[str | None]
     url: NotRequired[str | None]
+    famille_jugement: NotRequired[str]
+    type_jugement: NotRequired[str]
+    depot: NotRequired[BodaccDepot]
+    vente: NotRequired[BodaccVente]
+    modification: NotRequired[str]
+    date_cessation_activite: NotRequired[str]
+    date_debut_activite: NotRequired[str]
+    avis_precedent: NotRequired[BodaccRef]
+    annule_par: NotRequired[str]  # id of the later notice that cancels this one
 
 
 class FacetBucket(TypedDict):

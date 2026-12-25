@@ -8,6 +8,7 @@ from .types import (
     AccountUsage,
     AlertDelivery,
     ApiResponse,
+    BodaccListParams,
     BodaccNotice,
     BulkWatchResult,
     CompanyCard,
@@ -85,8 +86,8 @@ def financials(siren: str) -> Route[ApiResponse[list[FinancialAccount]]]:
     return Route(_company_path(siren, "/financials"), idempotent=False)
 
 
-def bodacc(siren: str) -> Route[ApiResponse[list[BodaccNotice]]]:
-    return Route(_company_path(siren, "/bodacc"), idempotent=False)
+def bodacc(siren: str, params: BodaccListParams) -> Route[ApiResponse[list[BodaccNotice]]]:
+    return Route(_company_path(siren, "/bodacc"), query=params, idempotent=False)
 
 
 def documents(siren: str) -> Route[ApiResponse[list[DownloadableDocument]]]:

@@ -97,12 +97,15 @@ npx skills add entreprise-dev/sdks --skill entreprise-dev
 | `get_company_annual_accounts` | Filed annual accounts, line by line, without confidential figures |
 | `get_association`, `search_associations` | Associations from the RNA register, by number, name or purpose |
 | `get_establishment`, `batch_companies` | One establishment by SIRET, up to 100 companies at once |
-| `get_company_directors`, `get_company_financials`, `get_company_annual_accounts`, `get_company_bodacc`, `get_company_court_decisions` | One section of a company |
+| `get_company_directors`, `get_company_financials`, `get_company_annual_accounts`, `get_company_court_decisions` | One section of a company |
+| `get_company_bodacc` | Full BODACC history, page by page, filtered by `famille`, `date_min` and `date_max` |
 | `get_association`, `search_associations` | Associations of the RNA register |
 | `list_watches`, `watch_company`, `watch_companies_bulk`, `unwatch_company` | Watched companies, by webhook or email |
 | `list_alerts`, `create_alert`, `delete_alert`, `list_alert_deliveries` | Saved alerts on market events |
 | `list_webhooks`, `create_webhook`, `delete_webhook` | Webhooks |
 | `get_account_usage` | Plan and monthly usage |
+
+`get_company_bodacc` returns 25 notices by default and 100 at most (`limit`). While `notices_truncated` is `true`, pass `next_cursor` back as `cursor`; `notices_total` counts every match. `depot.date_cloture` is an ISO date, `depot.confidentiel` flags confidential accounts, and `annule_par` names the notice that cancels this one.
 
 A tool call costs the same as its `/v1` route: 1 credit for a successful company lookup or search page, 1 per company found for `batch_companies`. Watches, alerts, webhooks and usage are free, and each webhook or email delivery costs 0 credits. See [pricing](https://entreprise.dev/pricing.md) and the [MCP documentation](https://entreprise.dev/mcp.md).
 

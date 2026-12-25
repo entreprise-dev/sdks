@@ -186,7 +186,8 @@ console.log(data.added, data.skipped, data.invalid);
 | --- | --- |
 | `getCompany(siren, { live: true })` | Profile enriched from the official registers |
 | `getEstablishment(siret)` | One establishment |
-| `getDirectors`, `getFinancials`, `getBodacc` | One section of the profile |
+| `getDirectors`, `getFinancials` | One section of the profile |
+| `getBodacc(siren, { limit, cursor, famille, date_min, date_max })` | BODACC notices, newest first. Pass `meta.next_cursor` as `cursor` for the next page |
 | `getCourtDecisions(siren, { page, page_size })` | Judilibre decisions, `page` starts at 0 |
 | `downloadAvisSirenePdf(siren)` | SIRENE status notice |
 | `listWebhooks`, `deleteWebhook`, `listWatches`, `deleteWatch`, `listAlerts`, `deleteAlert` | Monitoring |
