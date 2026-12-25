@@ -8,11 +8,18 @@ import type {
   BulkWatchParams,
   BulkWatchResult,
   CompanyCard,
+  CompanyCompliance,
+  CompanyContracts,
+  CompanyGroup,
+  CompanyHistory,
+  CompanyIp,
   CompanyProfile,
+  CompanyProperties,
   CompanySignals,
   CompanySignalsOptions,
   CourtDecisionsOptions,
-  CourtDecisionsPage,
+  DatasetPageOptions,
+  CourtDecisionsResponse,
   CreateAlertParams,
   CreatedWebhook,
   CreateWatchParams,
@@ -24,6 +31,7 @@ import type {
   ExportParams,
   FinancialAccount,
   GetCompanyOptions,
+  LocalDataResponse,
   OutreachCompany,
   SavedAlert,
   SearchParams,
@@ -99,6 +107,36 @@ export class EntrepriseClient {
     return this.#transport.json({ path: companyPath(siren, "/bodacc"), query: options, idempotent: false });
   }
 
+  /** Land parcels and premises owned by the company (DGFiP). */
+  async getProperties(siren: string, options: DatasetPageOptions = {}): Promise<LocalDataResponse<CompanyProperties>> {
+    return this.#transport.json({ path: companyPath(siren, "/properties"), query: options, idempotent: false });
+  }
+
+  /** Public contracts won or awarded by the company (DECP). */
+  async getContracts(siren: string, options: DatasetPageOptions = {}): Promise<LocalDataResponse<CompanyContracts>> {
+    return this.#transport.json({ path: companyPath(siren, "/contracts"), query: options, idempotent: false });
+  }
+
+  /** Past SIRENE values and establishment successions. */
+  async getHistory(siren: string, options: DatasetPageOptions = {}): Promise<LocalDataResponse<CompanyHistory>> {
+    return this.#transport.json({ path: companyPath(siren, "/history"), query: options, idempotent: false });
+  }
+
+  /** Parents and consolidated subsidiaries (GLEIF level 2). */
+  async getGroup(siren: string, options: DatasetPageOptions = {}): Promise<LocalDataResponse<CompanyGroup>> {
+    return this.#transport.json({ path: companyPath(siren, "/group"), query: options, idempotent: false });
+  }
+
+  /** Annuaire flags, JADE, FINESS, HATVP, CNIL DPO and KALI. */
+  async getCompliance(siren: string, options: DatasetPageOptions = {}): Promise<LocalDataResponse<CompanyCompliance>> {
+    return this.#transport.json({ path: companyPath(siren, "/compliance"), query: options, idempotent: false });
+  }
+
+  /** INPI trademarks, patents and designs. */
+  async getIp(siren: string, options: DatasetPageOptions = {}): Promise<LocalDataResponse<CompanyIp>> {
+    return this.#transport.json({ path: companyPath(siren, "/ip"), query: options, idempotent: false });
+  }
+
   /** Pass a filing's `download_token` to `downloadDocument` within 15 minutes. */
   async getDocuments(siren: string): Promise<ApiResponse<DownloadableDocument[]>> {
     return this.#transport.json({ path: companyPath(siren, "/documents"), idempotent: false });
@@ -113,10 +151,7 @@ export class EntrepriseClient {
     return this.#transport.json({ path: companyPath(siren, "/signals"), query: options, idempotent: false });
   }
 
-  async getCourtDecisions(
-    siren: string,
-    options: CourtDecisionsOptions = {},
-  ): Promise<ApiResponse<CourtDecisionsPage>> {
+  async getCourtDecisions(siren: string, options: CourtDecisionsOptions = {}): Promise<CourtDecisionsResponse> {
     return this.#transport.json({ path: companyPath(siren, "/court-decisions"), query: options, idempotent: false });
   }
 

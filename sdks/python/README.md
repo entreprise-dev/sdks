@@ -135,6 +135,28 @@ for document in client.get_documents("780129987")["data"]:
 Path("fiche.pdf").write_bytes(client.download_fiche_pdf("780129987"))
 ```
 
+### Open datasets
+
+Served from local copies, 1 credit per page. Paginated sections hold `total` and `items`; page with `page` (1 to 10,000) and `per_page` (1 to 100, default 20).
+
+Three sections are plain arrays, repeated on every page: `exceptions` (group), `conventions_collectives` (compliance), and `predecesseurs` and `successeurs` inside `siege` (history), where each chain stops at 50 links.
+
+`meta.source` names the local register that answered, or `unavailable` when it is not loaded. An empty list is never proof of absence.
+
+```python
+won = client.get_contracts("780129987")["data"]["titulaire"]
+print(won["total"], [contract.get("objet") for contract in won["items"]])
+```
+
+| Method | Returns |
+| --- | --- |
+| `get_properties(siren)` | Land parcels and premises owned by the company (DGFiP) |
+| `get_contracts(siren)` | Public contracts won or awarded (DECP) |
+| `get_history(siren)` | Past SIRENE values and establishment successions |
+| `get_group(siren)` | Parents and consolidated subsidiaries (GLEIF level 2) |
+| `get_compliance(siren)` | Annuaire flags, FINESS, HATVP, CNIL DPO, JADE and KALI |
+| `get_ip(siren)` | INPI trademarks, patents and designs |
+
 ### Annual accounts and associations
 
 These routes have no SDK method yet: call them over HTTP with the same key.

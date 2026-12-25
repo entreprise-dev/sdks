@@ -12,9 +12,25 @@ import {
   RateLimitError,
 } from "../src/index.ts";
 import type {
+  CourtDecisionsResponse,
   CreateAlertParams,
   ApiResponse,
   BodaccNotice,
+  CompanyProperties,
+  DatasetSection,
+  LocalDataMeta,
+  LocalDataResponse,
+  LocalDataSource,
+  CompanyContracts,
+  ContractParty,
+  DpoOrganisation,
+  EstablishmentSuccession,
+  HealthFacility,
+  LinkedEstablishment,
+  CompanyHistory,
+  CompanyGroup,
+  CompanyCompliance,
+  CompanyIp,
   CompanySignals,
   CourtDecisionsPage,
   PappersDirigeant,
@@ -100,6 +116,12 @@ const v1Routes: [string, (client: EntrepriseClient) => Promise<unknown>, string,
     (c) => c.getCourtDecisions("780129987", { page: 0, page_size: 50 }),
     "GET /v1/companies/780129987/court-decisions?page=0&page_size=50",
   ],
+  ["getProperties", (c) => c.getProperties("780129987"), "GET /v1/companies/780129987/properties"],
+  ["getContracts", (c) => c.getContracts("780129987"), "GET /v1/companies/780129987/contracts"],
+  ["getHistory", (c) => c.getHistory("780129987"), "GET /v1/companies/780129987/history"],
+  ["getGroup", (c) => c.getGroup("780129987"), "GET /v1/companies/780129987/group"],
+  ["getCompliance", (c) => c.getCompliance("780129987"), "GET /v1/companies/780129987/compliance"],
+  ["getIp", (c) => c.getIp("780129987", { page: 2, per_page: 50 }), "GET /v1/companies/780129987/ip?page=2&per_page=50"],
   ["getDocuments", (c) => c.getDocuments("780129987"), "GET /v1/companies/780129987/documents"],
   ["listWebhooks", (c) => c.listWebhooks(), "GET /v1/webhooks"],
   ["createWebhook", (c) => c.createWebhook({ url: "https://a.test" }), "POST /v1/webhooks", { url: "https://a.test" }],
@@ -160,6 +182,12 @@ test("malformed identifiers never reach the network", async (t) => {
   await assert.rejects(server.v1().watchCompaniesBulk({ sirens: ["780129987", "1"] }), TypeError);
   await assert.rejects(server.v1().getCompanySignals("1"), TypeError);
   await assert.rejects(server.v1().getCourtDecisions("1"), TypeError);
+  await assert.rejects(server.v1().getProperties("1"), TypeError);
+  await assert.rejects(server.v1().getContracts("1"), TypeError);
+  await assert.rejects(server.v1().getHistory("1"), TypeError);
+  await assert.rejects(server.v1().getGroup("1"), TypeError);
+  await assert.rejects(server.v1().getCompliance("1"), TypeError);
+  await assert.rejects(server.v1().getIp("1"), TypeError);
   await assert.rejects(server.v1().downloadFichePdf("1"), TypeError);
   await assert.rejects(server.v1().downloadAvisSirenePdf("1"), TypeError);
   assert.equal(server.requests.length, 0);
@@ -484,7 +512,7 @@ const SIGNALS: CompanySignals = {
   freshness: { corpus_generation: "202612", corpus_date: "2026-12-01", enriched_at: null, stale: false, partial: false },
 };
 const DECISIONS: CourtDecisionsPage = {
-  total: 1, page: 0, page_size: 10, query_used: '"RENAULT SAS"',
+  total: 1, page: 0, page_size: 10, query_used: "780129987",
   decisions: [{
     id: "5fca", jurisdiction: "cc", chamber: "soc", number: "19-10.001", ecli: null, decision_date: "2020-12-02",
     solution: "rejet", publication: ["b"], summary: null, themes: ["contrat"],
@@ -525,13 +553,310 @@ test("v1 BODACC notices are typed and paginated", async (t) => {
 });
 
 test("v1 signals and court decisions are typed", async (t) => {
-  const server = await serve(t, json(200, { data: SIGNALS, meta: {} }), json(200, { data: DECISIONS, meta: {} }));
+  const server = await serve(t, json(200, { data: SIGNALS, meta: {} }), json(200, { data: DECISIONS, meta: { source: "judilibre" } }));
   const signals: ApiResponse<CompanySignals> = await server.v1().getCompanySignals("780129987");
   assert.deepEqual(signals.data, SIGNALS);
   const growth: number | null = signals.data.financials.revenue_growth_yoy_pct;
   assert.equal(growth, 20.01);
-  const rulings: ApiResponse<CourtDecisionsPage> = await server.v1().getCourtDecisions("780129987");
+  const rulings: CourtDecisionsResponse = await server.v1().getCourtDecisions("780129987");
   assert.deepEqual(rulings.data, DECISIONS);
+  const source: string = rulings.meta.source;
+  assert.equal(source, "judilibre");
+});
+
+const PROPERTIES: CompanyProperties = {
+  parcelles: {
+    total: 1,
+    items: [
+      {
+        code_departement: "75",
+        code_commune: "75111",
+        idu: "751110000AB0012",
+        section: "AB",
+        numero: "12",
+        groupe_personne: "5"
+      }
+    ]
+  },
+  locaux: {
+    total: 1,
+    items: [
+      {
+        adresse: "1 RUE A",
+        nature_local: "LOCAL COMMERCIAL"
+      }
+    ]
+  }
+};
+const CONTRACTS: CompanyContracts = {
+  titulaire: {
+    total: 1,
+    items: [
+      {
+        id: "1",
+        montant: 150000,
+        date_notification: "2026-03-02",
+        siret: "78012998703591",
+        acheteur: {
+          siren: "217500016",
+          siret: "21750001600019",
+          nom: "VILLE DE PARIS"
+        }
+      }
+    ]
+  },
+  acheteur: {
+    total: 1,
+    items: [
+      {
+        id: "2",
+        siret: null,
+        titulaire: null
+      }
+    ]
+  }
+};
+const HISTORY: CompanyHistory = {
+  periodes: {
+    total: 1,
+    items: [
+      {
+        date_debut: "2020-01-01",
+        denomination: "A",
+        employeur: true
+      }
+    ]
+  },
+  predecesseurs: {
+    total: 1,
+    items: [
+      {
+        siret: "78012998703591",
+        date_lien: "2020-01-01",
+        transfert_siege: true,
+        continuite_economique: true,
+        etablissement: {
+          siren: "552100554",
+          siret: "55210055400013"
+        }
+      }
+    ]
+  },
+  successeurs: {
+    total: 0,
+    items: []
+  },
+  siege: {
+    siret: "78012998703591",
+    predecesseurs: [],
+    successeurs: []
+  }
+};
+const GROUP: CompanyGroup = {
+  lei: "L1",
+  parent_direct: {
+    lei: "L2",
+    siren: null,
+    denomination: "B",
+    pays: "FR",
+    depuis: "2020-01-01"
+  },
+  parent_ultime: null,
+  exceptions: [
+    {
+      parent: "ultimate",
+      motif: "NON_CONSOLIDATING"
+    }
+  ],
+  filiales_directes: {
+    total: 0,
+    items: []
+  },
+  filiales_ultimes: {
+    total: 0,
+    items: []
+  }
+};
+const COMPLIANCE: CompanyCompliance = {
+  annuaire: {
+    total: 1,
+    items: [
+      {
+        est_ess: true,
+        liste_idcc: [
+          "1486"
+        ]
+      }
+    ]
+  },
+  finess: {
+    total: 1,
+    items: [
+      {
+        finess_juridique: "750000001",
+        etablissements: [
+          {
+            finess: "750000002"
+          }
+        ]
+      }
+    ]
+  },
+  hatvp: {
+    total: 1,
+    items: [
+      {
+        denomination: "A",
+        secteurs: [
+          "Industrie"
+        ]
+      }
+    ]
+  },
+  cnil_dpo: {
+    total: 1,
+    items: [
+      {
+        type_dpo: "Personne morale",
+        organisme_designe: {
+          siren: "552100554",
+          nom: "B"
+        }
+      }
+    ]
+  },
+  jade: {
+    total: 1,
+    items: [
+      {
+        id: "J1",
+        correspondance: "nom"
+      }
+    ]
+  },
+  conventions_collectives: [
+    {
+      idcc: "1486",
+      etat: "VIGUEUR_ETEN"
+    }
+  ]
+};
+const IP: CompanyIp = {
+  marques: {
+    total: 1,
+    items: [
+      {
+        numero: "1",
+        titre: "T",
+        classes: [
+          "12"
+        ],
+        deposants: [
+          {
+            siren: "780129987",
+            nom: "A"
+          }
+        ]
+      }
+    ]
+  },
+  brevets: {
+    total: 0,
+    items: []
+  },
+  dessins: {
+    total: 0,
+    items: []
+  }
+};
+
+const SOURCES = [
+  "dgfip_local",
+  "decp_local",
+  "sirene_history_local",
+  "gleif_local",
+  "compliance_local",
+  "inpi_pi_local",
+] as const satisfies readonly LocalDataSource[];
+
+test("v1 local datasets are typed", async (t) => {
+  const payloads = [PROPERTIES, CONTRACTS, HISTORY, GROUP, COMPLIANCE, IP];
+  const metas: LocalDataMeta[] = SOURCES.map((source) => ({ source, page: 2, per_page: 1 }));
+  const server = await serve(t, ...payloads.map((data, index) => json(200, { data, meta: metas[index] })));
+  const client = server.v1();
+  const properties: LocalDataResponse<CompanyProperties> = await client.getProperties("780129987");
+  const contracts: LocalDataResponse<CompanyContracts> = await client.getContracts("780129987");
+  const history: LocalDataResponse<CompanyHistory> = await client.getHistory("780129987");
+  const group: LocalDataResponse<CompanyGroup> = await client.getGroup("780129987");
+  const compliance: LocalDataResponse<CompanyCompliance> = await client.getCompliance("780129987");
+  const ip: LocalDataResponse<CompanyIp> = await client.getIp("780129987");
+  assert.deepEqual([properties, contracts, history, group, compliance, ip].map(({ data }) => data), payloads);
+  const answers = [properties, contracts, history, group, compliance, ip];
+  const read = answers.map(({ meta }): [LocalDataSource, number, number] => [meta.source, meta.page, meta.per_page]);
+  assert.deepEqual(read, SOURCES.map((source) => [source, 2, 1]));
+});
+
+test("v1 local datasets keep the null siret of a masked establishment", async (t) => {
+  const none = { total: 0, items: [] };
+  const link = { date_lien: "2020-01-01", siret: null, etablissement: { siren: "552100554", siret: null } };
+  const contracts: CompanyContracts = {
+    titulaire: { total: 1, items: [{ id: "M1", siret: null, acheteur: { siren: "552100554", siret: null, nom: "B" } }] },
+    acheteur: none,
+  };
+  const history: CompanyHistory = { periodes: none, predecesseurs: { total: 1, items: [link] }, successeurs: none };
+  const facility: HealthFacility = { finess: "750000002", siren: "780129987", siret: "78012998703591" };
+  const compliance: CompanyCompliance = {
+    ...COMPLIANCE,
+    finess: { total: 1, items: [{ finess_juridique: "750000001", etablissements: [facility] }] },
+    cnil_dpo: { total: 1, items: [{ organisme_designe: { siren: "552100554", siret: null, nom: "B" } }] },
+  };
+  const server = await serve(t, ...[contracts, history, compliance].map((data) => json(200, { data, meta: {} })));
+  const client = server.v1();
+  const party: ContractParty | null | undefined = (await client.getContracts("780129987")).data.titulaire.items[0]!.acheteur;
+  const succession: EstablishmentSuccession = (await client.getHistory("780129987")).data.predecesseurs.items[0]!;
+  const { data } = await client.getCompliance("780129987");
+  const organisation: DpoOrganisation | null | undefined = data.cnil_dpo.items[0]!.organisme_designe;
+  assert.deepEqual([party?.siret, succession.siret, succession.etablissement?.siret, organisation?.siret], [null, null, null, null]);
+  assert.deepEqual(data.finess.items[0]!.etablissements, [facility]);
+  const isExact: [
+    Exact<ContractParty["siret"], string | null | undefined>,
+    Exact<LinkedEstablishment["siret"], string | null | undefined>,
+    Exact<DpoOrganisation["siret"], string | null | undefined>,
+    Exact<Pick<HealthFacility, "siren" | "siret">, { siren?: string; siret?: string }>,
+  ] = [true, true, true, true];
+  assert.ok(isExact);
+});
+
+type Item<T> = T extends DatasetSection<infer Row> ? Row : never;
+type Exact<A, B> = (<X>() => X extends A ? 1 : 2) extends <X>() => X extends B ? 1 : 2 ? true : false;
+type OptionalKeys<T> = { [K in keyof T]-?: object extends Pick<T, K> ? K : never }[keyof T];
+
+test("v1 local datasets state which keys may be omitted or null", () => {
+  type Parcel = Item<CompanyProperties["parcelles"]>;
+  type Premises = Item<CompanyProperties["locaux"]>;
+  type Succession = Item<CompanyHistory["predecesseurs"]>;
+  type Entity = NonNullable<CompanyGroup["parent_direct"]>;
+  type Health = Item<CompanyCompliance["finess"]>;
+  type Decision = Item<CompanyCompliance["jade"]>;
+  type Title = Item<CompanyIp["marques"]>;
+  type Name = string | null;
+  const isExact: [
+    Exact<Parcel, Partial<Record<keyof Parcel, string>>>,
+    Exact<Premises, Partial<Record<keyof Premises, string>>>,
+    Exact<Item<CompanyContracts["titulaire"]>["siret"], Name>,
+    Exact<Exclude<keyof Succession, OptionalKeys<Succession>>, "siret" | "etablissement">,
+    Exact<Succession["siret"], Name>,
+    Exact<null extends Succession["etablissement"] ? true : false, true>,
+    Exact<Entity, { lei: string; siren: Name; denomination: Name; pays: Name; depuis: Name }>,
+    Exact<CompanyGroup["exceptions"][number], { parent: string; motif: string }>,
+    Exact<Health["finess_juridique"], string>,
+    Exact<undefined extends Health["etablissements"] ? true : false, false>,
+    Exact<Pick<Decision, "id" | "correspondance">, { id: string; correspondance: "nom" }>,
+    Exact<CompanyCompliance["conventions_collectives"][number]["idcc"], string>,
+    Exact<Title["numero"], string>,
+    Exact<Title["deposants"], { siren: string; nom: Name }[]>,
+  ] = [true, true, true, true, true, true, true, true, true, true, true, true, true, true];
+  assert.ok(isExact);
 });
 
 const PDF = Buffer.from([0x25, 0x50, 0x44, 0x46, 0xff, 0x00]);

@@ -31,7 +31,7 @@ Or in `.mcp.json`, keeping the `${ENTREPRISE_API_KEY}` placeholder literal. Neve
 }
 ```
 
-Cursor, Codex, Antigravity: `https://entreprise.dev/mcp.md`. Tools: `search_companies`, `get_company`, `get_company_signals`, `prospect_companies`, `get_company_documents`, `get_company_annual_accounts`, `get_association`, `search_associations`, `create_alert`, `watch_companies_bulk`, and one per other `/v1` company, watch, alert, webhook and usage route (26 tools in all). Arguments are type-checked: a SIREN sent as a number is refused with `-32602`.
+Cursor, Codex, Antigravity: `https://entreprise.dev/mcp.md`. Tools: `search_companies`, `get_company`, `get_company_signals`, `prospect_companies`, `get_company_documents`, `get_company_annual_accounts`, `get_association`, `search_associations`, `create_alert`, `watch_companies_bulk`, and one per other `/v1` company, watch, alert, webhook and usage route (32 tools in all). Arguments are type-checked: a SIREN sent as a number is refused with `-32602`.
 
 **TypeScript** `@entreprise-dev/sdk` (Node 20+, Bun, Deno) and **Python** `entreprise-dev` (3.10+, imported as `entreprise_dev`). Use the package manager of the project; for Python, default to `uv` and run scripts with `uv run python app.py`:
 
@@ -87,6 +87,7 @@ Lookups, searches and PDFs are charged on success only: an error costs 0.
 | `GET /v1/companies/{siren}/bodacc?limit=100&cursor=&famille=&date_min=&date_max=` | `companies:read` | 1 per page |
 | `GET /v1/companies/{siren}/signals` | `companies:read` | 1 |
 | `GET /v1/companies/{siren}/court-decisions?page=0&page_size=10` | `companies:read` | 1 |
+| `GET /v1/companies/{siren}/properties`, `/contracts`, `/history`, `/group`, `/compliance`, `/ip` (`?page=1&per_page=20`) | `companies:read` | 1 per page |
 | `GET /v1/companies/{siren}/fiche.pdf`, `/avis-sirene.pdf` | `companies:read` | 1 |
 | `GET /v1/documents/download?token=` | `companies:read` | 1, then 0 for the same filing within 15 min |
 | `POST /v1/companies/batch` `{"sirens": [...]}` (1 to 100) | `companies:read` | 1 per company found |
@@ -106,6 +107,8 @@ Lookups, searches and PDFs are charged on success only: an error costs 0.
 | `GET /v2/recherche`, `/v2/recherche-dirigeants`, `/v2/recherche-publications` | `search:read` | 1 |
 | `GET /v2/suggestions` | `search:read` | 0 |
 | `GET /v2/suivi-jetons` | any key | 0 |
+
+Sections of `/properties`, `/contracts`, `/history`, `/group`, `/compliance` and `/ip` hold `{total, items}`, with `page` up to 10 000 and `per_page` up to 100. Plain arrays instead: `group.exceptions`, `compliance.conventions_collectives`, and the two chains of `history.siege` (50 links at most each). An empty list is not proof of absence: `meta.source` is `unavailable` when the register is not loaded.
 
 BODACC history is complete and newest first. `limit` is 500 at most; while `meta.truncated` is `true`, pass `meta.next_cursor` back as `cursor` with the same filters. `depot.date_cloture` is an ISO date and `depot.confidentiel` flags confidential accounts. Skip notices that carry `annule_par`: a later notice cancels them.
 

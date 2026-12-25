@@ -1,6 +1,6 @@
 # Entreprise.dev for coding agents
 
-French company data in your agent: a remote MCP server with 26 tools, and a skill that shows the agent how to call the API.
+French company data in your agent: a remote MCP server with 32 tools, and a skill that shows the agent how to call the API.
 
 Create a key in the [dashboard](https://entreprise.dev/dashboard/cles), then export it before starting your agent:
 
@@ -35,7 +35,7 @@ Add `https://api.entreprise.dev/mcp` as a connector and sign in. There is no key
 2. You sign in to Entreprise.dev and approve the scopes.
 3. The client exchanges the code with PKCE `S256`, mandatory under OAuth 2.1, for a 1 hour access token and a rotating 30 day refresh token.
 
-OAuth callbacks must use `https://`. Terminal clients that listen on `http://localhost`, Claude Code included, connect with a key as shown above.
+OAuth callbacks must use `https://`. The one exception (RFC 8252) is for native clients: `http://` on `localhost`, `127.0.0.1` or `[::1]`, on any port. Terminal clients can also connect with a key, as shown above.
 
 ### Codex
 
@@ -97,7 +97,7 @@ npx skills add entreprise-dev/sdks --skill entreprise-dev
 | `get_company_annual_accounts` | Filed annual accounts, line by line, without confidential figures |
 | `get_association`, `search_associations` | Associations from the RNA register, by number, name or purpose |
 | `get_establishment`, `batch_companies` | One establishment by SIRET, up to 100 companies at once |
-| `get_company_directors`, `get_company_financials`, `get_company_annual_accounts`, `get_company_court_decisions` | One section of a company |
+| `get_company_directors`, `get_company_financials`, `get_company_annual_accounts`, `get_company_court_decisions`, `get_company_properties`, `get_company_contracts`, `get_company_history`, `get_company_group`, `get_company_compliance`, `get_company_ip` | One section of a company |
 | `get_company_bodacc` | Full BODACC history, page by page, filtered by `famille`, `date_min` and `date_max` |
 | `get_association`, `search_associations` | Associations of the RNA register |
 | `list_watches`, `watch_company`, `watch_companies_bulk`, `unwatch_company` | Watched companies, by webhook or email |

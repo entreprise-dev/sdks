@@ -12,9 +12,15 @@ from .types import (
     BodaccNotice,
     BulkWatchResult,
     CompanyCard,
+    CompanyCompliance,
+    CompanyContracts,
+    CompanyGroup,
+    CompanyHistory,
+    CompanyIp,
     CompanyProfile,
+    CompanyProperties,
     CompanySignals,
-    CourtDecisionsPage,
+    CourtDecisionsResponse,
     CreateAlertParams,
     CreatedWebhook,
     Deleted,
@@ -23,6 +29,7 @@ from .types import (
     Establishment,
     ExportParams,
     FinancialAccount,
+    LocalDataResponse,
     OutreachCompany,
     SavedAlert,
     SearchParams,
@@ -98,16 +105,44 @@ def download_document(token: str) -> Route[bytes]:
     return Route("/documents/download", query={"token": token}, accept="application/pdf", idempotent=False)
 
 
-def company_signals(siren: str, live: bool) -> Route[ApiResponse[CompanySignals]]:
-    return Route(_company_path(siren, "/signals"), query={"live": live}, idempotent=False)
+def company_signals(siren: str, live: bool | None) -> Route[ApiResponse[CompanySignals]]:
+    return Route(_company_path(siren, "/signals"), query=None if live is None else {"live": live}, idempotent=False)
 
 
-def court_decisions(siren: str, page: int, page_size: int) -> Route[ApiResponse[CourtDecisionsPage]]:
+def court_decisions(siren: str, page: int, page_size: int) -> Route[CourtDecisionsResponse]:
     return Route(
         _company_path(siren, "/court-decisions"),
         query={"page": page, "page_size": page_size},
         idempotent=False,
     )
+
+
+def _dataset(siren: str, name: str, page: int, per_page: int) -> Route[Any]:
+    return Route(_company_path(siren, f"/{name}"), query={"page": page, "per_page": per_page}, idempotent=False)
+
+
+def properties(siren: str, page: int, per_page: int) -> Route[LocalDataResponse[CompanyProperties]]:
+    return _dataset(siren, "properties", page, per_page)
+
+
+def contracts(siren: str, page: int, per_page: int) -> Route[LocalDataResponse[CompanyContracts]]:
+    return _dataset(siren, "contracts", page, per_page)
+
+
+def history(siren: str, page: int, per_page: int) -> Route[LocalDataResponse[CompanyHistory]]:
+    return _dataset(siren, "history", page, per_page)
+
+
+def group(siren: str, page: int, per_page: int) -> Route[LocalDataResponse[CompanyGroup]]:
+    return _dataset(siren, "group", page, per_page)
+
+
+def compliance(siren: str, page: int, per_page: int) -> Route[LocalDataResponse[CompanyCompliance]]:
+    return _dataset(siren, "compliance", page, per_page)
+
+
+def ip(siren: str, page: int, per_page: int) -> Route[LocalDataResponse[CompanyIp]]:
+    return _dataset(siren, "ip", page, per_page)
 
 
 def fiche_pdf(siren: str) -> Route[bytes]:

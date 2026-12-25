@@ -5,29 +5,57 @@ import socket
 import traceback
 from datetime import datetime, timedelta, timezone
 from email.utils import format_datetime
+from typing import Literal, get_args
 
 import httpx
 import pytest
-from typing_extensions import assert_type
+from typing_extensions import assert_type, get_type_hints
 
 from entreprise_dev import (
     AsyncEntrepriseClient,
     AsyncPappersClient,
     AuthenticationError,
     BodaccNotice,
+    CompanyCompliance,
+    CompanyContracts,
+    CompanyGroup,
+    CompanyHistory,
+    CompanyIp,
+    CompanyProperties,
+    CourtDecisionsMeta,
+    CourtDecisionsResponse,
+    CourtDecisionsSource,
     EntrepriseClient,
     EntrepriseError,
+    LocalDataMeta,
+    LocalDataResponse,
+    LocalDataSource,
     NotFoundError,
     PappersClient,
     RateLimitError,
 )
 from entreprise_dev.types import (
+    AdministrativeDecision,
+    CollectiveAgreement,
     CompanySignals,
+    ContractParty,
     CourtDecisionsPage,
+    DpoOrganisation,
+    EstablishmentSuccession,
+    GroupEntity,
+    GroupException,
+    HealthEntity,
+    HealthFacility,
+    IntellectualProperty,
+    LinkedEstablishment,
     PappersDirigeant,
     PappersPage,
     PappersPublication,
     PappersPublicationCompany,
+    PropertyParcel,
+    PropertyPremises,
+    PublicContract,
+    TitleHolder,
 )
 
 SIREN = "780129987"
@@ -158,11 +186,13 @@ def sleeps(monkeypatch):
                 "date_min": "2020-01-01",
                 "date_max": "2026-12-31",
             },
-            f"GET /v1/companies/{SIREN}/bodacc"
-            "?limit=500&cursor=2026-11-10%7CA1&famille=dpc&date_min=2020-01-01&date_max=2026-12-31",
+            (
+                f"GET /v1/companies/{SIREN}/bodacc"
+                "?limit=500&cursor=2026-11-10%7CA1&famille=dpc&date_min=2020-01-01&date_max=2026-12-31"
+            ),
             None,
         ),
-        ("get_company_signals", [SIREN], {}, f"GET /v1/companies/{SIREN}/signals?live=true", None),
+        ("get_company_signals", [SIREN], {}, f"GET /v1/companies/{SIREN}/signals", None),
         ("get_company_signals", [SIREN], {"live": False}, f"GET /v1/companies/{SIREN}/signals?live=false", None),
         (
             "get_court_decisions",
@@ -178,6 +208,12 @@ def sleeps(monkeypatch):
             f"GET /v1/companies/{SIREN}/court-decisions?page=2&page_size=50",
             None,
         ),
+        ("get_properties", [SIREN], {}, f"GET /v1/companies/{SIREN}/properties?page=1&per_page=20", None),
+        ("get_contracts", [SIREN], {}, f"GET /v1/companies/{SIREN}/contracts?page=1&per_page=20", None),
+        ("get_history", [SIREN], {}, f"GET /v1/companies/{SIREN}/history?page=1&per_page=20", None),
+        ("get_group", [SIREN], {}, f"GET /v1/companies/{SIREN}/group?page=1&per_page=20", None),
+        ("get_compliance", [SIREN], {}, f"GET /v1/companies/{SIREN}/compliance?page=1&per_page=20", None),
+        ("get_ip", [SIREN], {}, f"GET /v1/companies/{SIREN}/ip?page=1&per_page=20", None),
         ("get_documents", [SIREN], {}, f"GET /v1/companies/{SIREN}/documents", None),
         ("list_webhooks", [], {}, "GET /v1/webhooks", None),
         ("delete_webhook", ["../api-keys/1"], {}, "DELETE /v1/webhooks/..%2Fapi-keys%2F1", None),
@@ -239,6 +275,12 @@ def test_v1_routes(call, method, args, kwargs, expected, body):
         ("watch_companies_bulk", [SIREN, "1"]),
         ("get_company_signals", "1"),
         ("get_court_decisions", "1"),
+        ("get_properties", "1"),
+        ("get_contracts", "1"),
+        ("get_history", "1"),
+        ("get_group", "1"),
+        ("get_compliance", "1"),
+        ("get_ip", "1"),
         ("download_fiche_pdf", "1"),
         ("download_avis_sirene_pdf", "1"),
     ],
@@ -598,7 +640,7 @@ DECISIONS: CourtDecisionsPage = {
     "total": 1,
     "page": 0,
     "page_size": 10,
-    "query_used": '"RENAULT SAS"',
+    "query_used": "780129987",
     "decisions": [
         {
             "id": "5fca",
@@ -617,7 +659,96 @@ DECISIONS: CourtDecisionsPage = {
 }
 
 
-@pytest.mark.parametrize(("method", "data"), [("get_company_signals", SIGNALS), ("get_court_decisions", DECISIONS)])
+PROPERTIES: CompanyProperties = {
+    "parcelles": {
+        "total": 1,
+        "items": [
+            {
+                "code_departement": "75",
+                "code_commune": "75111",
+                "idu": "751110000AB0012",
+                "section": "AB",
+                "numero": "12",
+                "groupe_personne": "5",
+            }
+        ],
+    },
+    "locaux": {"total": 1, "items": [{"adresse": "1 RUE A", "nature_local": "LOCAL COMMERCIAL"}]},
+}
+CONTRACTS: CompanyContracts = {
+    "titulaire": {
+        "total": 1,
+        "items": [
+            {
+                "id": "1",
+                "montant": 150000,
+                "date_notification": "2026-03-02",
+                "siret": "78012998703591",
+                "acheteur": {"siren": "217500016", "siret": "21750001600019", "nom": "VILLE DE PARIS"},
+            }
+        ],
+    },
+    "acheteur": {"total": 1, "items": [{"id": "2", "siret": None, "titulaire": None}]},
+}
+HISTORY: CompanyHistory = {
+    "periodes": {"total": 1, "items": [{"date_debut": "2020-01-01", "denomination": "A", "employeur": True}]},
+    "predecesseurs": {
+        "total": 1,
+        "items": [
+            {
+                "siret": "78012998703591",
+                "date_lien": "2020-01-01",
+                "transfert_siege": True,
+                "continuite_economique": True,
+                "etablissement": {"siren": "552100554", "siret": "55210055400013"},
+            }
+        ],
+    },
+    "successeurs": {"total": 0, "items": []},
+    "siege": {"siret": "78012998703591", "predecesseurs": [], "successeurs": []},
+}
+GROUP: CompanyGroup = {
+    "lei": "L1",
+    "parent_direct": {"lei": "L2", "siren": None, "denomination": "B", "pays": "FR", "depuis": "2020-01-01"},
+    "parent_ultime": None,
+    "exceptions": [{"parent": "ultimate", "motif": "NON_CONSOLIDATING"}],
+    "filiales_directes": {"total": 0, "items": []},
+    "filiales_ultimes": {"total": 0, "items": []},
+}
+COMPLIANCE: CompanyCompliance = {
+    "annuaire": {"total": 1, "items": [{"est_ess": True, "liste_idcc": ["1486"]}]},
+    "finess": {"total": 1, "items": [{"finess_juridique": "750000001", "etablissements": [{"finess": "750000002"}]}]},
+    "hatvp": {"total": 1, "items": [{"denomination": "A", "secteurs": ["Industrie"]}]},
+    "cnil_dpo": {
+        "total": 1,
+        "items": [{"type_dpo": "Personne morale", "organisme_designe": {"siren": "552100554", "nom": "B"}}],
+    },
+    "jade": {"total": 1, "items": [{"id": "J1", "correspondance": "nom"}]},
+    "conventions_collectives": [{"idcc": "1486", "etat": "VIGUEUR_ETEN"}],
+}
+IP: CompanyIp = {
+    "marques": {
+        "total": 1,
+        "items": [{"numero": "1", "titre": "T", "classes": ["12"], "deposants": [{"siren": "780129987", "nom": "A"}]}],
+    },
+    "brevets": {"total": 0, "items": []},
+    "dessins": {"total": 0, "items": []},
+}
+
+
+@pytest.mark.parametrize(
+    ("method", "data"),
+    [
+        ("get_company_signals", SIGNALS),
+        ("get_court_decisions", DECISIONS),
+        ("get_properties", PROPERTIES),
+        ("get_contracts", CONTRACTS),
+        ("get_history", HISTORY),
+        ("get_group", GROUP),
+        ("get_compliance", COMPLIANCE),
+        ("get_ip", IP),
+    ],
+)
 def test_intelligence_payloads(call, method, data):
     assert call(Server(reply(200, {"data": data, "meta": {}})), method, SIREN)["data"] == data
 
@@ -689,12 +820,121 @@ def test_bodacc_types():
 
 
 def test_intelligence_types():
-    server = Server(reply(200, {"data": SIGNALS, "meta": {}}), reply(200, {"data": DECISIONS, "meta": {}}))
+    server = Server(reply(200, {"data": SIGNALS, "meta": {}}), reply(200, {"data": DECISIONS, "meta": {"source": "judilibre"}}))
     with EntrepriseClient("ent_test", transport=httpx.MockTransport(server)) as client:
         signals = assert_type(client.get_company_signals(SIREN)["data"], CompanySignals)
         assert assert_type(signals["financials"]["revenue_growth_yoy_pct"], float | None) == 20.01
-        rulings = assert_type(client.get_court_decisions(SIREN)["data"], CourtDecisionsPage)
+        result = assert_type(client.get_court_decisions(SIREN), CourtDecisionsResponse)
+        rulings = assert_type(result["data"], CourtDecisionsPage)
         assert assert_type(rulings["decisions"][0]["themes"], list[str]) == ["contrat"]
+        assert assert_type(result["meta"]["source"], CourtDecisionsSource) == "judilibre"
+
+
+async def _async_court_decisions_types(client: AsyncEntrepriseClient) -> None:
+    result = assert_type(await client.get_court_decisions(SIREN), CourtDecisionsResponse)
+    assert_type(result["meta"], CourtDecisionsMeta)
+
+
+def test_local_dataset_types(call):
+    payloads = (PROPERTIES, CONTRACTS, HISTORY, GROUP, COMPLIANCE, IP)
+    server = Server(*(reply(200, {"data": data, "meta": {}}) for data in payloads))
+    with EntrepriseClient("ent_test", transport=httpx.MockTransport(server)) as client:
+        assert_type(client.get_properties(SIREN), LocalDataResponse[CompanyProperties])
+        assert_type(client.get_contracts(SIREN), LocalDataResponse[CompanyContracts])
+        assert_type(client.get_history(SIREN), LocalDataResponse[CompanyHistory])
+        assert_type(client.get_group(SIREN), LocalDataResponse[CompanyGroup])
+        assert_type(client.get_compliance(SIREN), LocalDataResponse[CompanyCompliance])
+        assert_type(client.get_ip(SIREN), LocalDataResponse[CompanyIp])
+    methods = ("get_properties", "get_contracts", "get_history", "get_group", "get_compliance", "get_ip")
+    for method, source in zip(methods, get_args(LocalDataSource), strict=False):
+        meta: LocalDataMeta = {"source": source, "page": 2, "per_page": 1}
+        response = call(Server(reply(200, {"data": {}, "meta": meta})), method, SIREN, page=2, per_page=1)
+        assert response["meta"] == meta
+
+
+async def _async_local_dataset_types(client: AsyncEntrepriseClient) -> None:
+    assert_type(await client.get_properties(SIREN), LocalDataResponse[CompanyProperties])
+    assert_type(await client.get_contracts(SIREN), LocalDataResponse[CompanyContracts])
+    assert_type(await client.get_history(SIREN), LocalDataResponse[CompanyHistory])
+    assert_type(await client.get_group(SIREN), LocalDataResponse[CompanyGroup])
+    assert_type(await client.get_compliance(SIREN), LocalDataResponse[CompanyCompliance])
+    assert_type(await client.get_ip(SIREN), LocalDataResponse[CompanyIp])
+
+
+def test_local_dataset_meta_and_nullability():
+    meta: LocalDataMeta = {"source": "unavailable", "page": 1, "per_page": 20}
+    assert_type(meta["source"], LocalDataSource)
+    assert_type(meta["page"], int)
+    assert_type(meta["per_page"], int)
+    assert_type(CONTRACTS["titulaire"]["items"][0]["siret"], str | None)
+    assert_type(HISTORY["predecesseurs"]["items"][0]["siret"], str | None)
+    assert_type(HISTORY["predecesseurs"]["items"][0]["etablissement"], LinkedEstablishment | None)
+    assert_type(COMPLIANCE["finess"]["items"][0]["finess_juridique"], str)
+    assert_type(COMPLIANCE["finess"]["items"][0]["etablissements"], list[HealthFacility])
+    assert_type(COMPLIANCE["jade"]["items"][0]["id"], str)
+    assert_type(COMPLIANCE["jade"]["items"][0]["correspondance"], Literal["nom"])
+    assert_type(COMPLIANCE["conventions_collectives"][0]["idcc"], str)
+    assert_type(IP["marques"]["items"][0]["numero"], str)
+    assert_type(IP["marques"]["items"][0]["deposants"], list[TitleHolder])
+    required = {
+        PropertyParcel: set(),
+        PropertyPremises: set(),
+        PublicContract: {"siret"},
+        EstablishmentSuccession: {"siret", "etablissement"},
+        GroupEntity: {"lei", "siren", "denomination", "pays", "depuis"},
+        GroupException: {"parent", "motif"},
+        HealthEntity: {"finess_juridique", "etablissements"},
+        AdministrativeDecision: {"id", "correspondance"},
+        CollectiveAgreement: {"idcc"},
+        TitleHolder: {"siren", "nom"},
+        ContractParty: set(),
+        LinkedEstablishment: set(),
+        DpoOrganisation: set(),
+        HealthFacility: set(),
+        IntellectualProperty: {"numero", "deposants"},
+    }
+    assert {kind: set(kind.__required_keys__) for kind in required} == required
+    nullable = {
+        kind.__name__: {name for name, hint in get_type_hints(kind).items() if type(None) in get_args(hint)}
+        for kind in required
+    }
+    assert {name: fields for name, fields in nullable.items() if fields} == {
+        "PublicContract": {"siret", "acheteur", "titulaire"},
+        "EstablishmentSuccession": {"siret", "etablissement"},
+        "GroupEntity": {"siren", "denomination", "pays", "depuis"},
+        "TitleHolder": {"nom"},
+        "ContractParty": {"siret"},
+        "LinkedEstablishment": {"siret"},
+        "DpoOrganisation": {"siret"},
+    }
+
+
+def test_v1_local_datasets_keep_the_null_siret_of_a_masked_establishment():
+    party: ContractParty = {"siren": "552100554", "siret": None, "nom": "B"}
+    link: EstablishmentSuccession = {"siret": None, "etablissement": {"siren": "552100554", "siret": None}}
+    organisation: DpoOrganisation = {"siren": "552100554", "siret": None, "nom": "B"}
+    facility: HealthFacility = {"finess": "750000002", "siren": SIREN, "siret": SIRET}
+    contracts: CompanyContracts = {
+        "titulaire": {"total": 1, "items": [{"id": "M1", "siret": None, "acheteur": party}]},
+        "acheteur": {"total": 0, "items": []},
+    }
+    history: CompanyHistory = {
+        "periodes": {"total": 0, "items": []},
+        "predecesseurs": {"total": 1, "items": [link]},
+        "successeurs": {"total": 0, "items": []},
+    }
+    compliance: CompanyCompliance = {
+        **COMPLIANCE,
+        "finess": {"total": 1, "items": [{"finess_juridique": "750000001", "etablissements": [facility]}]},
+        "cnil_dpo": {"total": 1, "items": [{"organisme_designe": organisation}]},
+    }
+    server = Server(*(reply(200, {"data": data, "meta": {}}) for data in (contracts, history, compliance)))
+    with EntrepriseClient("ent_test", transport=httpx.MockTransport(server)) as client:
+        assert client.get_contracts(SIREN)["data"]["titulaire"]["items"][0].get("acheteur") == party
+        assert client.get_history(SIREN)["data"]["predecesseurs"]["items"] == [link]
+        found = client.get_compliance(SIREN)["data"]
+    assert found["cnil_dpo"]["items"][0].get("organisme_designe") == organisation
+    assert found["finess"]["items"][0]["etablissements"] == [facility]
 
 
 @pytest.mark.parametrize(

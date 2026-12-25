@@ -3,7 +3,7 @@
 from collections.abc import Sequence
 from typing import Any, Generic, Literal, TypeVar
 
-from typing_extensions import NotRequired, TypedDict
+from typing_extensions import NotRequired, Required, TypedDict
 
 T = TypeVar("T")
 
@@ -39,6 +39,30 @@ class BodaccListParams(TypedDict, total=False):
 class ApiResponse(TypedDict, Generic[T]):
     data: T
     meta: ResponseMeta
+
+
+LocalDataSource = Literal[
+    "dgfip_local",
+    "decp_local",
+    "sirene_history_local",
+    "gleif_local",
+    "compliance_local",
+    "inpi_pi_local",
+    "unavailable",
+]
+
+
+class LocalDataMeta(ResponseMeta):
+    """`meta` of the six local datasets, from `get_properties` to `get_ip`."""
+
+    source: LocalDataSource  # `unavailable`: the register is not loaded, so an empty list proves nothing
+    page: int
+    per_page: int
+
+
+class LocalDataResponse(TypedDict, Generic[T]):
+    data: T
+    meta: LocalDataMeta
 
 
 class ProspectionFilters(TypedDict, total=False):
@@ -122,6 +146,15 @@ class OutreachCompany(TypedDict):
     source_url: str
 
 
+class SuccessionLink(TypedDict):
+    """The establishment that preceded or followed a head office."""
+
+    siret: str
+    date: str | None
+    transfert_siege: bool | None
+    continuite_economique: bool | None
+
+
 class Establishment(TypedDict):
     siret: str
     siege: bool
@@ -136,6 +169,8 @@ class Establishment(TypedDict):
     tranche_effectif: NotRequired[str | None]
     annee_effectif: NotRequired[int | None]
     etablissement_employeur: NotRequired[bool | None]
+    predecesseurs: NotRequired[list[SuccessionLink]]
+    successeurs: NotRequired[list[SuccessionLink]]
     adresse_ligne_1: NotRequired[str | None]
     adresse_ligne_2: NotRequired[str | None]
     code_postal: NotRequired[str | None]
@@ -390,6 +425,11 @@ class DocumentSignals(TypedDict):
     latest_filing_date: str | None
 
 
+class CourtDecisionSignals(TypedDict):
+    total: int
+    latest_decision_date: str | None
+
+
 class CompanySignals(TypedDict):
     siren: str
     health: HealthSignals
@@ -399,6 +439,8 @@ class CompanySignals(TypedDict):
     compliance: ComplianceSignals
     documents: DocumentSignals
     freshness: FreshnessInfo
+    asset_freeze_hits: NotRequired[list[dict[str, Any]]]
+    court_decisions: NotRequired[CourtDecisionSignals]
 
 
 class CourtDecision(TypedDict):
@@ -420,7 +462,20 @@ class CourtDecisionsPage(TypedDict):
     page: int
     page_size: int
     query_used: str
+    truncated: NotRequired[bool]  # only present, and true, when more answers exist than `total` counts
     decisions: list[CourtDecision]
+
+
+CourtDecisionsSource = Literal["judilibre_local", "judilibre", "unsearched"]
+
+
+class CourtDecisionsMeta(ResponseMeta):
+    source: Required[CourtDecisionsSource]  # `unsearched`: no source was asked, an empty list proves nothing
+
+
+class CourtDecisionsResponse(TypedDict):
+    data: CourtDecisionsPage
+    meta: CourtDecisionsMeta
 
 
 WebhookEvent = Literal[
@@ -696,3 +751,268 @@ class PappersPage(TypedDict, Generic[T]):
     resultats: list[T]
     total: int
     page: int
+
+
+class DatasetSection(TypedDict, Generic[T]):
+    """`total` counts every row, `items` holds the requested page."""
+
+    total: int
+    items: list[T]
+
+
+class PropertyParcel(TypedDict, total=False):
+    """One land parcel owned by the company (DGFiP)."""
+
+    code_departement: str
+    code_commune: str
+    idu: str
+    section: str
+    numero: str
+    denomination: str
+    groupe_personne: str
+    forme_juridique: str
+
+
+class PropertyPremises(TypedDict, total=False):
+    """One built premises owned by the company (DGFiP)."""
+
+    code_departement: str
+    code_commune: str
+    adresse: str
+    denomination: str
+    nature_local: str
+    groupe_personne: str
+
+
+class ContractParty(TypedDict, total=False):
+    """The other party. `siren` is absent for a foreign one, `siret` is None when it may not be shown."""
+
+    siren: str
+    siret: str | None
+    nom: str
+
+
+class PublicContract(TypedDict, total=False):
+    """`acheteur` is set on contracts won, `titulaire` on contracts awarded."""
+
+    id: str
+    objet: str
+    nature: str
+    type: str
+    procedure: str
+    code_cpv: str
+    montant: float
+    duree_mois: float
+    offres_recues: float
+    date_notification: str
+    date_publication: str
+    siret: Required[str | None]
+    acheteur: ContractParty | None
+    titulaire: ContractParty | None
+
+
+class HistoryPeriod(TypedDict, total=False):
+    """SIRENE values between two dates. `date_fin` is absent for the current period."""
+
+    date_debut: str
+    date_fin: str
+    etat_administratif: str
+    denomination: str
+    denomination_usuelle_1: str
+    denomination_usuelle_2: str
+    denomination_usuelle_3: str
+    categorie_juridique: str
+    code_naf: str
+    naf_nomenclature: str
+    nic_siege: str
+    economie_sociale_solidaire: bool
+    societe_mission: bool
+    employeur: bool
+
+
+class LinkedEstablishment(TypedDict, total=False):
+    siren: str
+    siret: str | None
+
+
+class EstablishmentSuccession(TypedDict, total=False):
+    """`siret` is the company's own establishment, `etablissement` the other one: each is None when hidden."""
+
+    date_lien: str
+    transfert_siege: bool
+    continuite_economique: bool
+    siret: Required[str | None]
+    etablissement: Required[LinkedEstablishment | None]
+
+
+class GroupEntity(TypedDict):
+    """One entity consolidated with the company (GLEIF)."""
+
+    lei: str
+    siren: str | None
+    denomination: str | None
+    pays: str | None
+    depuis: str | None
+
+
+class GroupException(TypedDict):
+    """Why a parent is not reported, as a GLEIF code."""
+
+    parent: str
+    motif: str
+
+
+class AnnuaireFlags(TypedDict, total=False):
+    """Only the flags that are true are present."""
+
+    est_siae: bool
+    type_siae: str
+    est_avocat: bool
+    a_aide_ademe: bool
+    est_achats_responsables: bool
+    est_alim_confiance: bool
+    est_association: bool
+    est_entrepreneur_spectacle: bool
+    est_ess: bool
+    est_administration: bool
+    est_societe_mission: bool
+    liste_finess_juridique: list[str]
+    liste_idcc: list[str]
+
+
+class HealthFacility(TypedDict, total=False):
+    """A facility that may not be shown is left out of the list."""
+
+    finess: str
+    siren: str
+    siret: str
+    nom: str
+    date_ouverture: str
+    date_fermeture: str
+
+
+class HealthEntity(TypedDict, total=False):
+    """One FINESS legal entity and its facilities."""
+
+    finess_juridique: Required[str]
+    nom: str
+    date_creation: str
+    date_fermeture: str
+    etablissements: Required[list[HealthFacility]]
+
+
+class LobbyingRegistration(TypedDict, total=False):
+    """HATVP register of interest representatives."""
+
+    denomination: str
+    categorie: str
+    secteurs: list[str]
+    niveaux_intervention: list[str]
+    site_web: str
+    date_premiere_publication: str
+
+
+class DpoOrganisation(TypedDict, total=False):
+    siren: str
+    siret: str | None
+    nom: str
+
+
+class DpoDesignation(TypedDict, total=False):
+    """Data protection officer declared to the CNIL. Persons are never named."""
+
+    type_dpo: str
+    date_designation: str
+    organisme_designe: DpoOrganisation | None
+
+
+class AdministrativeDecision(TypedDict, total=False):
+    """One JADE decision, matched by company name: check for namesakes."""
+
+    id: Required[str]
+    titre: str
+    date: str
+    juridiction: str
+    numero: str
+    solution: str
+    formation: str
+    type_recours: str
+    ecli: str
+    correspondance: Required[Literal["nom"]]
+
+
+class CollectiveAgreement(TypedDict, total=False):
+    """One KALI agreement."""
+
+    id: str
+    idcc: Required[str]
+    titre: str
+    etat: str
+    date_publication: str
+
+
+class TitleHolder(TypedDict):
+    siren: str
+    nom: str | None
+
+
+class IntellectualProperty(TypedDict, total=False):
+    """One INPI trademark, patent or design notice."""
+
+    numero: Required[str]
+    titre: str
+    type: str
+    date_depot: str
+    date_publication: str
+    date_enregistrement: str
+    date_expiration: str
+    statut: str
+    classes: list[str]
+    deposants: Required[list[TitleHolder]]
+
+
+class CompanyProperties(TypedDict):
+    parcelles: DatasetSection[PropertyParcel]
+    locaux: DatasetSection[PropertyPremises]
+
+
+class CompanyContracts(TypedDict):
+    titulaire: DatasetSection[PublicContract]
+    acheteur: DatasetSection[PublicContract]
+
+
+class HistorySeat(TypedDict):
+    siret: str
+    predecesseurs: list[EstablishmentSuccession]
+    successeurs: list[EstablishmentSuccession]
+
+
+class CompanyHistory(TypedDict):
+    periodes: DatasetSection[HistoryPeriod]
+    predecesseurs: DatasetSection[EstablishmentSuccession]
+    successeurs: DatasetSection[EstablishmentSuccession]
+    siege: NotRequired[HistorySeat]
+
+
+class CompanyGroup(TypedDict):
+    lei: str | None
+    parent_direct: GroupEntity | None
+    parent_ultime: GroupEntity | None
+    exceptions: list[GroupException]
+    filiales_directes: DatasetSection[GroupEntity]
+    filiales_ultimes: DatasetSection[GroupEntity]
+
+
+class CompanyCompliance(TypedDict):
+    annuaire: DatasetSection[AnnuaireFlags]
+    finess: DatasetSection[HealthEntity]
+    hatvp: DatasetSection[LobbyingRegistration]
+    cnil_dpo: DatasetSection[DpoDesignation]
+    jade: DatasetSection[AdministrativeDecision]
+    conventions_collectives: list[CollectiveAgreement]
+
+
+class CompanyIp(TypedDict):
+    marques: DatasetSection[IntellectualProperty]
+    brevets: DatasetSection[IntellectualProperty]
+    dessins: DatasetSection[IntellectualProperty]

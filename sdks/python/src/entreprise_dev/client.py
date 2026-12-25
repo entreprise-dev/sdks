@@ -20,9 +20,15 @@ from .types import (
     BodaccNotice,
     BulkWatchResult,
     CompanyCard,
+    CompanyCompliance,
+    CompanyContracts,
+    CompanyGroup,
+    CompanyHistory,
+    CompanyIp,
     CompanyProfile,
+    CompanyProperties,
     CompanySignals,
-    CourtDecisionsPage,
+    CourtDecisionsResponse,
     CreateAlertParams,
     CreatedWebhook,
     Deleted,
@@ -31,6 +37,7 @@ from .types import (
     Establishment,
     ExportParams,
     FinancialAccount,
+    LocalDataResponse,
     OutreachCompany,
     SavedAlert,
     SearchParams,
@@ -107,12 +114,36 @@ class EntrepriseClient:
         """Returns the PDF bytes of a filing listed by `get_documents`."""
         return self._transport.content(_routes.download_document(token)).content
 
-    def get_company_signals(self, siren: str, *, live: bool = True) -> ApiResponse[CompanySignals]:
+    def get_company_signals(self, siren: str, *, live: bool | None = None) -> ApiResponse[CompanySignals]:
         return self._transport.json(_routes.company_signals(siren, live))
 
-    def get_court_decisions(self, siren: str, *, page: int = 0, page_size: int = 10) -> ApiResponse[CourtDecisionsPage]:
+    def get_court_decisions(self, siren: str, *, page: int = 0, page_size: int = 10) -> CourtDecisionsResponse:
         """`page` is zero-based; `page_size` is at most 50."""
         return self._transport.json(_routes.court_decisions(siren, page, page_size))
+
+    def get_properties(self, siren: str, *, page: int = 1, per_page: int = 20) -> LocalDataResponse[CompanyProperties]:
+        """Land parcels and premises owned by the company (DGFiP)."""
+        return self._transport.json(_routes.properties(siren, page, per_page))
+
+    def get_contracts(self, siren: str, *, page: int = 1, per_page: int = 20) -> LocalDataResponse[CompanyContracts]:
+        """Public contracts won or awarded by the company (DECP)."""
+        return self._transport.json(_routes.contracts(siren, page, per_page))
+
+    def get_history(self, siren: str, *, page: int = 1, per_page: int = 20) -> LocalDataResponse[CompanyHistory]:
+        """Past SIRENE values and establishment successions."""
+        return self._transport.json(_routes.history(siren, page, per_page))
+
+    def get_group(self, siren: str, *, page: int = 1, per_page: int = 20) -> LocalDataResponse[CompanyGroup]:
+        """Parents and consolidated subsidiaries (GLEIF level 2)."""
+        return self._transport.json(_routes.group(siren, page, per_page))
+
+    def get_compliance(self, siren: str, *, page: int = 1, per_page: int = 20) -> LocalDataResponse[CompanyCompliance]:
+        """Annuaire flags, JADE, FINESS, HATVP, CNIL DPO and KALI."""
+        return self._transport.json(_routes.compliance(siren, page, per_page))
+
+    def get_ip(self, siren: str, *, page: int = 1, per_page: int = 20) -> LocalDataResponse[CompanyIp]:
+        """INPI trademarks, patents and designs."""
+        return self._transport.json(_routes.ip(siren, page, per_page))
 
     def download_fiche_pdf(self, siren: str) -> bytes:
         """Returns the PDF bytes of the company summary."""
@@ -236,14 +267,42 @@ class AsyncEntrepriseClient:
         """Returns the PDF bytes of a filing listed by `get_documents`."""
         return (await self._transport.content(_routes.download_document(token))).content
 
-    async def get_company_signals(self, siren: str, *, live: bool = True) -> ApiResponse[CompanySignals]:
+    async def get_company_signals(self, siren: str, *, live: bool | None = None) -> ApiResponse[CompanySignals]:
         return await self._transport.json(_routes.company_signals(siren, live))
 
-    async def get_court_decisions(
-        self, siren: str, *, page: int = 0, page_size: int = 10
-    ) -> ApiResponse[CourtDecisionsPage]:
+    async def get_court_decisions(self, siren: str, *, page: int = 0, page_size: int = 10) -> CourtDecisionsResponse:
         """`page` is zero-based; `page_size` is at most 50."""
         return await self._transport.json(_routes.court_decisions(siren, page, page_size))
+
+    async def get_properties(
+        self, siren: str, *, page: int = 1, per_page: int = 20
+    ) -> LocalDataResponse[CompanyProperties]:
+        """Land parcels and premises owned by the company (DGFiP)."""
+        return await self._transport.json(_routes.properties(siren, page, per_page))
+
+    async def get_contracts(
+        self, siren: str, *, page: int = 1, per_page: int = 20
+    ) -> LocalDataResponse[CompanyContracts]:
+        """Public contracts won or awarded by the company (DECP)."""
+        return await self._transport.json(_routes.contracts(siren, page, per_page))
+
+    async def get_history(self, siren: str, *, page: int = 1, per_page: int = 20) -> LocalDataResponse[CompanyHistory]:
+        """Past SIRENE values and establishment successions."""
+        return await self._transport.json(_routes.history(siren, page, per_page))
+
+    async def get_group(self, siren: str, *, page: int = 1, per_page: int = 20) -> LocalDataResponse[CompanyGroup]:
+        """Parents and consolidated subsidiaries (GLEIF level 2)."""
+        return await self._transport.json(_routes.group(siren, page, per_page))
+
+    async def get_compliance(
+        self, siren: str, *, page: int = 1, per_page: int = 20
+    ) -> LocalDataResponse[CompanyCompliance]:
+        """Annuaire flags, JADE, FINESS, HATVP, CNIL DPO and KALI."""
+        return await self._transport.json(_routes.compliance(siren, page, per_page))
+
+    async def get_ip(self, siren: str, *, page: int = 1, per_page: int = 20) -> LocalDataResponse[CompanyIp]:
+        """INPI trademarks, patents and designs."""
+        return await self._transport.json(_routes.ip(siren, page, per_page))
 
     async def download_fiche_pdf(self, siren: str) -> bytes:
         """Returns the PDF bytes of the company summary."""

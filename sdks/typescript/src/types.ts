@@ -30,13 +30,38 @@ export interface ApiResponse<T> {
   meta: ResponseMeta;
 }
 
+/** Which local register answered. `unavailable`: it is not loaded, so an empty list proves nothing. */
+export type LocalDataSource =
+  | "dgfip_local"
+  | "decp_local"
+  | "sirene_history_local"
+  | "gleif_local"
+  | "compliance_local"
+  | "inpi_pi_local"
+  | "unavailable";
+
+/** `meta` of the six local datasets, from `getProperties` to `getIp`. */
+export interface LocalDataMeta extends ResponseMeta {
+  source: LocalDataSource;
+  page: number;
+  per_page: number;
+}
+
+export interface LocalDataResponse<T> {
+  data: T;
+  meta: LocalDataMeta;
+}
+
 export interface GetCompanyOptions {
   /** Enrich from official live sources within a bounded time budget. */
   live?: boolean;
 }
 
 export interface CompanySignalsOptions {
-  /** Defaults to true on the server. */
+  /**
+   * `true` asks the official registers first, `false` guarantees that no register is called.
+   * By default, local copies answer and a register is only asked for what they lack, or when the RNE copy is over 7 days old.
+   */
   live?: boolean;
 }
 
@@ -51,6 +76,13 @@ export interface BodaccListOptions {
   date_min?: string;
   /** Latest publication date, `YYYY-MM-DD`. */
   date_max?: string;
+}
+
+export interface DatasetPageOptions {
+  /** From 1. */
+  page?: number;
+  /** Default 20, maximum 100. */
+  per_page?: number;
 }
 
 export interface CourtDecisionsOptions {
@@ -171,6 +203,14 @@ export interface OutreachCompany {
   source_url: string;
 }
 
+/** The establishment that preceded or followed a head office. */
+export interface SuccessionLink {
+  siret: string;
+  date: string | null;
+  transfert_siege: boolean | null;
+  continuite_economique: boolean | null;
+}
+
 export interface Establishment {
   siret: string;
   siege: boolean;
@@ -185,6 +225,8 @@ export interface Establishment {
   tranche_effectif?: string | null;
   annee_effectif?: number | null;
   etablissement_employeur?: boolean | null;
+  predecesseurs?: SuccessionLink[];
+  successeurs?: SuccessionLink[];
   adresse_ligne_1?: string | null;
   adresse_ligne_2?: string | null;
   code_postal?: string | null;
@@ -416,6 +458,8 @@ export interface CompanySignals {
   compliance: ComplianceSignals;
   documents: DocumentSignals;
   freshness: FreshnessInfo;
+  asset_freeze_hits?: Array<Record<string, unknown>>;
+  court_decisions?: { total: number; latest_decision_date: string | null };
 }
 
 export interface CourtDecision {
@@ -437,7 +481,21 @@ export interface CourtDecisionsPage {
   page: number;
   page_size: number;
   query_used: string;
+  /** Only present, and true, when Judilibre had more answers than were read: `total` only counts these. */
+  truncated?: boolean;
   decisions: CourtDecision[];
+}
+
+/** `unsearched`: no source could be asked, so an empty list proves nothing. */
+export type CourtDecisionsSource = "judilibre_local" | "judilibre" | "unsearched";
+
+export interface CourtDecisionsMeta extends ResponseMeta {
+  source: CourtDecisionsSource;
+}
+
+export interface CourtDecisionsResponse {
+  data: CourtDecisionsPage;
+  meta: CourtDecisionsMeta;
 }
 
 export type WebhookEvent =
@@ -774,4 +832,252 @@ export interface PappersPage<T> {
   resultats: T[];
   total: number;
   page: number;
+}
+
+/** `total` counts every row, `items` holds the requested page. */
+export interface DatasetSection<T> {
+  total: number;
+  items: T[];
+}
+
+/** One land parcel owned by the company (DGFiP). */
+export interface PropertyParcel {
+  code_departement?: string;
+  code_commune?: string;
+  idu?: string;
+  section?: string;
+  numero?: string;
+  denomination?: string;
+  groupe_personne?: string;
+  forme_juridique?: string;
+}
+
+/** One built premises owned by the company (DGFiP). */
+export interface PropertyPremises {
+  code_departement?: string;
+  code_commune?: string;
+  adresse?: string;
+  denomination?: string;
+  nature_local?: string;
+  groupe_personne?: string;
+}
+
+/** The other party. `siren` is absent for a foreign one, `siret` is null when it may not be shown. */
+export interface ContractParty {
+  siren?: string;
+  siret?: string | null;
+  nom?: string;
+}
+
+/** `acheteur` is set on contracts won, `titulaire` on contracts awarded. */
+export interface PublicContract {
+  id?: string;
+  objet?: string;
+  nature?: string;
+  type?: string;
+  procedure?: string;
+  code_cpv?: string;
+  montant?: number;
+  duree_mois?: number;
+  offres_recues?: number;
+  date_notification?: string;
+  date_publication?: string;
+  siret: string | null;
+  acheteur?: ContractParty | null;
+  titulaire?: ContractParty | null;
+}
+
+/** SIRENE values between two dates. `date_fin` is absent for the current period. */
+export interface HistoryPeriod {
+  date_debut?: string;
+  date_fin?: string;
+  etat_administratif?: string;
+  denomination?: string;
+  denomination_usuelle_1?: string;
+  denomination_usuelle_2?: string;
+  denomination_usuelle_3?: string;
+  categorie_juridique?: string;
+  code_naf?: string;
+  naf_nomenclature?: string;
+  nic_siege?: string;
+  economie_sociale_solidaire?: boolean;
+  societe_mission?: boolean;
+  employeur?: boolean;
+}
+
+export interface LinkedEstablishment {
+  siren?: string;
+  siret?: string | null;
+}
+
+/** `siret` is the company's own establishment, `etablissement` the other one: each is null when it may not be shown. */
+export interface EstablishmentSuccession {
+  date_lien?: string;
+  transfert_siege?: boolean;
+  continuite_economique?: boolean;
+  siret: string | null;
+  etablissement: LinkedEstablishment | null;
+}
+
+/** One entity consolidated with the company (GLEIF). */
+export interface GroupEntity {
+  lei: string;
+  siren: string | null;
+  denomination: string | null;
+  pays: string | null;
+  depuis: string | null;
+}
+
+/** Why a parent is not reported, as a GLEIF code. */
+export interface GroupException {
+  parent: string;
+  motif: string;
+}
+
+/** Only the flags that are true are present. */
+export interface AnnuaireFlags {
+  est_siae?: boolean;
+  type_siae?: string;
+  est_avocat?: boolean;
+  a_aide_ademe?: boolean;
+  est_achats_responsables?: boolean;
+  est_alim_confiance?: boolean;
+  est_association?: boolean;
+  est_entrepreneur_spectacle?: boolean;
+  est_ess?: boolean;
+  est_administration?: boolean;
+  est_societe_mission?: boolean;
+  liste_finess_juridique?: string[];
+  liste_idcc?: string[];
+}
+
+/** A facility that may not be shown is left out of the list. */
+export interface HealthFacility {
+  finess?: string;
+  siren?: string;
+  siret?: string;
+  nom?: string;
+  date_ouverture?: string;
+  date_fermeture?: string;
+}
+
+/** One FINESS legal entity and its facilities. */
+export interface HealthEntity {
+  finess_juridique: string;
+  nom?: string;
+  date_creation?: string;
+  date_fermeture?: string;
+  etablissements: HealthFacility[];
+}
+
+/** HATVP register of interest representatives. */
+export interface LobbyingRegistration {
+  denomination?: string;
+  categorie?: string;
+  secteurs?: string[];
+  niveaux_intervention?: string[];
+  site_web?: string;
+  date_premiere_publication?: string;
+}
+
+export interface DpoOrganisation {
+  siren?: string;
+  siret?: string | null;
+  nom?: string;
+}
+
+/** Data protection officer declared to the CNIL. Persons are never named. */
+export interface DpoDesignation {
+  type_dpo?: string;
+  date_designation?: string;
+  organisme_designe?: DpoOrganisation | null;
+}
+
+/** One JADE decision, matched by company name: check for namesakes. */
+export interface AdministrativeDecision {
+  id: string;
+  titre?: string;
+  date?: string;
+  juridiction?: string;
+  numero?: string;
+  solution?: string;
+  formation?: string;
+  type_recours?: string;
+  ecli?: string;
+  correspondance: "nom";
+}
+
+/** One KALI agreement. */
+export interface CollectiveAgreement {
+  id?: string;
+  idcc: string;
+  titre?: string;
+  etat?: string;
+  date_publication?: string;
+}
+
+export interface TitleHolder {
+  siren: string;
+  nom: string | null;
+}
+
+/** One INPI trademark, patent or design notice. */
+export interface IntellectualProperty {
+  numero: string;
+  titre?: string;
+  type?: string;
+  date_depot?: string;
+  date_publication?: string;
+  date_enregistrement?: string;
+  date_expiration?: string;
+  statut?: string;
+  classes?: string[];
+  deposants: TitleHolder[];
+}
+
+export interface CompanyProperties {
+  parcelles: DatasetSection<PropertyParcel>;
+  locaux: DatasetSection<PropertyPremises>;
+}
+
+export interface CompanyContracts {
+  titulaire: DatasetSection<PublicContract>;
+  acheteur: DatasetSection<PublicContract>;
+}
+
+export interface HistorySeat {
+  siret: string;
+  predecesseurs: EstablishmentSuccession[];
+  successeurs: EstablishmentSuccession[];
+}
+
+export interface CompanyHistory {
+  periodes: DatasetSection<HistoryPeriod>;
+  predecesseurs: DatasetSection<EstablishmentSuccession>;
+  successeurs: DatasetSection<EstablishmentSuccession>;
+  siege?: HistorySeat;
+}
+
+export interface CompanyGroup {
+  lei: string | null;
+  parent_direct: GroupEntity | null;
+  parent_ultime: GroupEntity | null;
+  exceptions: GroupException[];
+  filiales_directes: DatasetSection<GroupEntity>;
+  filiales_ultimes: DatasetSection<GroupEntity>;
+}
+
+export interface CompanyCompliance {
+  annuaire: DatasetSection<AnnuaireFlags>;
+  finess: DatasetSection<HealthEntity>;
+  hatvp: DatasetSection<LobbyingRegistration>;
+  cnil_dpo: DatasetSection<DpoDesignation>;
+  jade: DatasetSection<AdministrativeDecision>;
+  conventions_collectives: CollectiveAgreement[];
+}
+
+export interface CompanyIp {
+  marques: DatasetSection<IntellectualProperty>;
+  brevets: DatasetSection<IntellectualProperty>;
+  dessins: DatasetSection<IntellectualProperty>;
 }
