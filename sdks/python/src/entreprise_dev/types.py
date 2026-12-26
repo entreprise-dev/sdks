@@ -557,6 +557,19 @@ class CourtDecisionSignals(TypedDict):
     latest_decision_date: str | None
 
 
+class DirectorSanctionHit(TypedDict):
+    """A possible match with the DG Trésor asset freeze register, never a verdict: verify the identity."""
+
+    registre_id: str
+    normalized_name: str
+    confidence: Literal["exact_name_and_birth_month", "name_homonym_warning"]
+    nom: str
+    prenom: str
+    qualite: str | None
+    source: Literal["dg_tresor"]
+    verification_required: Literal[True]
+
+
 class CompanySignals(TypedDict):
     siren: str
     health: HealthSignals
@@ -567,6 +580,7 @@ class CompanySignals(TypedDict):
     documents: DocumentSignals
     freshness: FreshnessInfo
     asset_freeze_hits: NotRequired[list[dict[str, Any]]]
+    director_sanction_hits: NotRequired[list[DirectorSanctionHit]]
     court_decisions: NotRequired[CourtDecisionSignals]
 
 
@@ -617,6 +631,7 @@ WebhookEvent = Literal[
     "company.financials_filed",
     "company.document_filed",
     "company.capital_changed",
+    "company.sanction_hit",
     "alert.matched",  # sent for a saved alert, whatever `event_types` the webhook lists
     "*",
 ]

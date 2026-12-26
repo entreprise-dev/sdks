@@ -31,7 +31,7 @@ Or in `.mcp.json`, keeping the `${ENTREPRISE_API_KEY}` placeholder literal. Neve
 }
 ```
 
-Cursor, Codex, Antigravity: `https://entreprise.dev/mcp.md`. Tools: `search_companies`, `get_company`, `get_company_signals`, `prospect_companies`, `get_company_documents`, `get_company_annual_accounts`, `get_association`, `search_associations`, `create_alert`, `watch_companies_bulk`, and one per other `/v1` company, watch, alert, webhook and usage route (32 tools in all). Arguments are type-checked: a SIREN sent as a number is refused with `-32602`.
+Cursor, Codex, Antigravity: `https://entreprise.dev/mcp.md`. The 33 tools: `search_companies`, `get_company`, `get_establishment`, `list_company_establishments`, `batch_companies`, `get_company_directors`, `get_company_financials`, `get_company_annual_accounts`, `get_company_bodacc`, `get_company_court_decisions`, `get_company_properties`, `get_company_contracts`, `get_company_history`, `get_company_group`, `get_company_compliance`, `get_company_ip`, `get_company_documents`, `get_company_signals`, `get_association`, `search_associations`, `prospect_companies`, `list_watches`, `watch_company`, `unwatch_company`, `watch_companies_bulk`, `list_alerts`, `create_alert`, `delete_alert`, `list_alert_deliveries`, `list_webhooks`, `create_webhook`, `delete_webhook`, `get_account_usage`. Arguments are type-checked: a SIREN sent as a number is refused with `-32602`.
 
 **TypeScript** `@entreprise-dev/sdk` (Node 20+, Bun, Deno) and **Python** `entreprise-dev` (3.10+, imported as `entreprise_dev`). Use the package manager of the project; for Python, default to `uv` and run scripts with `uv run python app.py`:
 
@@ -94,6 +94,7 @@ Lookups, searches and PDFs are charged on success only: an error costs 0.
 | `GET /v1/companies/{siren}/accounts` | `companies:read` | 1 |
 | `GET /v1/associations/{rna}` | `companies:read` | 1 |
 | `GET /v1/associations/search?q=&departement=&active_only=true&page=1&per_page=20` | `search:read` | 1 per page |
+| `GET /v1/companies/{siren}/establishments?page=1&per_page=20` | `companies:read` | 1 per page |
 | `GET /v1/establishments/{siret}` | `companies:read` | 1 |
 | `GET` or `POST /v1/search` | `search:read` | 1 per page |
 | `GET` or `POST /v1/prospection/export` | `exports:read` | 1 per 100 rows delivered, plus the monthly row quota |
@@ -135,6 +136,8 @@ Compiled from official open data, so reading them does not depend on a live regi
 | EPV | Entreprises du Patrimoine Vivant | Heritage label |
 | Gel des avoirs (asset freezes) | DG Trésor | A match by name is a lead to review, never a verdict |
 
+`/signals` carries the asset freeze matches: `asset_freeze_hits` for the company, `director_sanction_hits` for its public directors. Each director hit has a `confidence`, `exact_name_and_birth_month` or `name_homonym_warning`, and `verification_required: true`: have a person verify the identity before acting. An absent key means no check was made, not that nobody matches.
+
 ## Alerts and watches
 
 A watch follows one company; an alert follows every company matching its filters. A watch takes `webhook_id`, `email_to` or both, and defaults to the first active webhook. The bulk route answers `{added, skipped, invalid}`; `skipped` means already watched or unknown.
@@ -156,7 +159,7 @@ A watch follows one company; an alert follows every company matching its filters
 - Filters are cumulative: `naf_prefixes` (max 20), `departements` (max 30), `capital_min_euros`. Without any, `"wildcard": true` is required.
 - `channel_type`: `webhook` with `webhook_id` only (event `alert.matched`), or `email` with `email_to` only, which must be the email address of the account (`ENTREPRISE_ACCOUNT_EMAIL` above is a placeholder). `frequency`: `realtime` (webhook default) or `daily` (email default).
 - `alert.matched` data also describes the BODACC notice: `notice_status` (`published`, `corrected`, `cancelled`), `notice_id`, `related_notice_id` (the notice corrected or cancelled), `notice_url`, `notice_date`, `tribunal`, `notice_excerpt`, `modification_topics`, `deposit`. Absent when unknown.
-- Watch webhook `event_types`: `company.ceased`, `company.collective_procedure`, `company.business_sale`, `company.accounts_deposited`, `company.registry_changed`, `company.notice_corrected`, `company.notice_cancelled`, `company.director_changed`, `company.financials_filed`, `company.document_filed`, `company.capital_changed`, or `*` (default). BODACC events carry `notice_ids` and `notices`; `company.registry_changed` adds `changes` and `modification_topics`. An unknown name is accepted but never fires.
+- Watch webhook `event_types`: `company.ceased`, `company.collective_procedure`, `company.business_sale`, `company.accounts_deposited`, `company.registry_changed`, `company.notice_corrected`, `company.notice_cancelled`, `company.director_changed`, `company.financials_filed`, `company.document_filed`, `company.capital_changed`, `company.sanction_hit`, or `*` (default). BODACC events carry `notice_ids` and `notices`; `company.registry_changed` adds `changes` and `modification_topics`; `company.sanction_hit` carries `entity_hits`, `director_hits` and `verification_required`. An unknown name is accepted but never fires.
 
 | Action | MCP tool | CLI |
 | --- | --- | --- |

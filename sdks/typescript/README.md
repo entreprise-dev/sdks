@@ -62,7 +62,7 @@ const { data: signals } = await client.getCompanySignals("780129987");
 console.log(signals.health.status, signals.financials.net_margin_pct);
 ```
 
-`null` always means unknown, never zero or false.
+`null` always means unknown, never zero or false. `director_sanction_hits` lists directors who may match the DG Trésor asset freeze register, with a `confidence` of `exact_name_and_birth_month` or `name_homonym_warning`. A hit is never a verdict: verify the identity. The key is absent when no check was made.
 
 ### Batch
 
@@ -185,6 +185,7 @@ Pass the `x-entreprise-signature` header and the full secret, `whsec_` included.
 | `company.registry_changed` | The name, legal form, head office or activity changes, or BODACC announces such a change |
 | `company.notice_corrected`, `company.notice_cancelled` | BODACC corrects or cancels a notice, named in `related_notice_id` |
 | `company.financials_filed`, `company.document_filed` | A later fiscal year or a public document is available |
+| `company.sanction_hit` | The company or a public director newly matches the DG Trésor asset freeze register, to be verified |
 | `alert.matched` | A saved alert matches, whatever `event_types` the webhook lists |
 
 ### Alerts

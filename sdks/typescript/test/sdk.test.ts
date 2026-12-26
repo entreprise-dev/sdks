@@ -37,6 +37,7 @@ import type {
   CompanyCompliance,
   CompanyIp,
   CompanySignals,
+  DirectorSanctionHit,
   CourtDecisionsPage,
   PappersDirigeant,
   PappersPage,
@@ -94,6 +95,7 @@ const webhookEvents = Object.keys({
   "company.financials_filed": true,
   "company.document_filed": true,
   "company.capital_changed": true,
+  "company.sanction_hit": true,
   "alert.matched": true,
 } satisfies Record<WebhookEvent, true>) as WebhookEvent[];
 const alertEvents = Object.keys({
@@ -1048,4 +1050,36 @@ test("v2 searchDirectors and searchPublications", async (t) => {
     "/v2/recherche-publications?q=vente&siren=780129987&type_publication=collective" +
       "&date_publication_min=2025-01-01&date_publication_max=2025-12-31&page=1&par_page=10",
   ]);
+});
+
+test("getCompanySignals returns typed director_sanction_hits with both confidences", async (t) => {
+  const hits: DirectorSanctionHit[] = [
+    {
+      registre_id: "11",
+      normalized_name: "GELEE ROSE",
+      confidence: "exact_name_and_birth_month",
+      nom: "GELEE",
+      prenom: "Rose",
+      qualite: "Président de SAS",
+      source: "dg_tresor",
+      verification_required: true,
+    },
+    {
+      registre_id: "12",
+      normalized_name: "MARTIN ZOE",
+      confidence: "name_homonym_warning",
+      nom: "MARTIN",
+      prenom: "Zoé",
+      qualite: null,
+      source: "dg_tresor",
+      verification_required: true,
+    },
+  ];
+  const signals: CompanySignals = { ...SIGNALS, director_sanction_hits: hits };
+  const server = await serve(t, json(200, { data: signals, meta: {} }));
+  const { data } = await server.v1().getCompanySignals("780129987");
+  const received: DirectorSanctionHit[] | undefined = data.director_sanction_hits;
+  assert.deepEqual(received, hits);
+  const confidences: DirectorSanctionHit["confidence"][] | undefined = received?.map((hit) => hit.confidence);
+  assert.deepEqual(confidences, ["exact_name_and_birth_month", "name_homonym_warning"]);
 });

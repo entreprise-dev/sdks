@@ -1,6 +1,6 @@
 # Entreprise.dev for coding agents
 
-French company data in your agent: a remote MCP server with 32 tools, and a skill that shows the agent how to call the API.
+French company data in your agent: a remote MCP server with 33 tools, and a skill that shows the agent how to call the API.
 
 Create a key in the [dashboard](https://entreprise.dev/dashboard/cles), then export it before starting your agent:
 
@@ -91,12 +91,12 @@ npx skills add entreprise-dev/sdks --skill entreprise-dev
 | --- | --- |
 | `search_companies` | Search by name, SIREN or filters |
 | `get_company` | Full profile, enriched from the official registers |
-| `get_company_signals` | Health, public ratios, governance, workforce, compliance |
+| `get_company_signals` | Health, public ratios, governance, workforce, compliance, asset freeze matches to verify |
 | `prospect_companies` | Active legal entities without a known opt-out, with evidence |
 | `get_company_documents` | Public filings, with download tokens |
 | `get_company_annual_accounts` | Filed annual accounts, line by line, without confidential figures |
 | `get_association`, `search_associations` | Associations from the RNA register, by number, name or purpose |
-| `get_establishment`, `batch_companies` | One establishment by SIRET, up to 100 companies at once |
+| `get_establishment`, `list_company_establishments`, `batch_companies` | One establishment by SIRET, all those of a company, up to 100 companies at once |
 | `get_company_directors`, `get_company_financials`, `get_company_court_decisions`, `get_company_properties`, `get_company_contracts`, `get_company_history`, `get_company_group`, `get_company_compliance`, `get_company_ip` | One section of a company |
 | `get_company_bodacc` | Full BODACC history, page by page, filtered by `famille`, `date_min` and `date_max` |
 | `list_watches`, `watch_company`, `watch_companies_bulk`, `unwatch_company` | Watched companies, by webhook or email |

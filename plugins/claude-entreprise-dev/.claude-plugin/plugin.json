@@ -1,6 +1,6 @@
 {
   "name": "entreprise-dev",
-  "version": "2.1.1",
+  "version": "2.1.2",
   "description": "French company data for coding agents: SIREN and SIRET lookup, signals, INPI filings, BODACC, court decisions, B2B prospection and Pappers API migration.",
   "author": { "name": "Entreprise.dev", "url": "https://entreprise.dev" },
   "homepage": "https://entreprise.dev",

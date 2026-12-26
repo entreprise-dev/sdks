@@ -592,6 +592,18 @@ export interface FreshnessInfo {
   partial: boolean;
 }
 
+/** A possible match with the DG Trésor asset freeze register, never a verdict: verify the identity. */
+export interface DirectorSanctionHit {
+  registre_id: string;
+  normalized_name: string;
+  confidence: "exact_name_and_birth_month" | "name_homonym_warning";
+  nom: string;
+  prenom: string;
+  qualite: string | null;
+  source: "dg_tresor";
+  verification_required: true;
+}
+
 export interface CompanySignals {
   siren: string;
   health: HealthSignals;
@@ -602,6 +614,7 @@ export interface CompanySignals {
   documents: DocumentSignals;
   freshness: FreshnessInfo;
   asset_freeze_hits?: Array<Record<string, unknown>>;
+  director_sanction_hits?: DirectorSanctionHit[];
   court_decisions?: { total: number; latest_decision_date: string | null };
 }
 
@@ -653,6 +666,7 @@ export type WebhookEvent =
   | "company.financials_filed"
   | "company.document_filed"
   | "company.capital_changed"
+  | "company.sanction_hit"
   /** Sent for a saved alert, whatever `event_types` the webhook lists. */
   | "alert.matched";
 

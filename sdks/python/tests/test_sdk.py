@@ -3,9 +3,10 @@ import inspect
 import json
 import socket
 import traceback
+from collections.abc import AsyncIterator, Callable, Iterator
 from datetime import datetime, timedelta, timezone
 from email.utils import format_datetime
-from typing import Literal, get_args
+from typing import Any, Literal, get_args
 
 import httpx
 import pytest
@@ -26,6 +27,7 @@ from entreprise_dev import (
     CourtDecisionsMeta,
     CourtDecisionsResponse,
     CourtDecisionsSource,
+    DirectorSanctionHit,
     EntrepriseClient,
     EntrepriseError,
     LocalDataMeta,
@@ -71,10 +73,10 @@ ALERT = {
     "channel_type": "email",
     "email_to": "user@example.test",
 }
-OK = {"data": {}, "meta": {}}
+OK: dict[str, Any] = {"data": {}, "meta": {}}
 
 
-def test_event_types_match_the_api():
+def test_event_types_match_the_api() -> None:
     assert get_args(AlertEventType) == (
         "creation",
         "procedure_collective",
@@ -97,6 +99,7 @@ def test_event_types_match_the_api():
         "company.financials_filed",
         "company.document_filed",
         "company.capital_changed",
+        "company.sanction_hit",
         "alert.matched",
         "*",
     )
@@ -105,57 +108,58 @@ def test_event_types_match_the_api():
 class Server:
     """Replays replies in order, repeating the last one."""
 
-    def __init__(self, *replies):
+    def __init__(self, *replies: Any) -> None:
         self.replies = replies
-        self.requests = []
+        self.requests: list[httpx.Request] = []
 
-    def __call__(self, request):
+    def __call__(self, request: httpx.Request) -> httpx.Response:
         self.requests.append(request)
         reply = self.replies[min(len(self.requests), len(self.replies)) - 1]
         if isinstance(reply, Exception):
             raise reply
-        return reply()
+        response: httpx.Response = reply()
+        return response
 
 
-def reply(status=200, body=OK, **headers):
+def reply(status: int = 200, body: Any = OK, **headers: Any) -> Callable[[], httpx.Response]:
     headers = {name.replace("_", "-"): value for name, value in headers.items()}
     return lambda: httpx.Response(status, json=body, headers=headers)
 
 
-def v1_error(status, code, **headers):
+def v1_error(status: int, code: str, **headers: Any) -> Callable[[], httpx.Response]:
     return reply(status, {"error": {"code": code, "message": f"m:{code}", "request_id": "req_1"}}, **headers)
 
 
 class Chunks(httpx.SyncByteStream, httpx.AsyncByteStream):
-    def __init__(self, chunks, error=None):
+    def __init__(self, chunks: Any, error: Any = None) -> None:
         self.chunks, self.error, self.closed = chunks, error, False
 
-    def __iter__(self):
+    def __iter__(self) -> Iterator[bytes]:
         yield from self.chunks
         if self.error:
             raise self.error
 
-    async def __aiter__(self):
+    async def __aiter__(self) -> AsyncIterator[bytes]:
         for chunk in self:
             yield chunk
 
-    def close(self):
+    def close(self) -> None:
         self.closed = True
 
-    async def aclose(self):
+    async def aclose(self) -> None:
         self.closed = True
 
 
-def runner(mode, client_class, async_client_class):
+def runner(mode: str, client_class: Any, async_client_class: Any) -> Callable[..., Any]:
     """Runs one method on a fresh client; exports are drained to a list."""
 
-    async def run_async(server, method, *args, options=None, **kwargs):
+    async def run_async(server: Any, method: str, *args: Any, options: Any = None, **kwargs: Any) -> Any:
         transport = httpx.MockTransport(server)
         async with async_client_class("ent_test", transport=transport, **(options or {})) as client:
             result = getattr(client, method)(*args, **kwargs)
             return [row async for row in result] if inspect.isasyncgen(result) else await result
 
-    def run_sync(server, method, *args, options=None, **kwargs):
+    def run_sync(server: Any, method: str, *args: Any, options: Any = None, **kwargs: Any) -> Any:
         with client_class("ent_test", transport=httpx.MockTransport(server), **(options or {})) as client:
             result = getattr(client, method)(*args, **kwargs)
             return list(result) if inspect.isgenerator(result) else result
@@ -164,25 +168,25 @@ def runner(mode, client_class, async_client_class):
 
 
 @pytest.fixture(params=["sync", "async"])
-def mode(request):
+def mode(request: pytest.FixtureRequest) -> Any:
     return request.param
 
 
 @pytest.fixture
-def call(mode):
+def call(mode: str) -> Callable[..., Any]:
     return runner(mode, EntrepriseClient, AsyncEntrepriseClient)
 
 
 @pytest.fixture
-def call_v2(mode):
+def call_v2(mode: str) -> Callable[..., Any]:
     return runner(mode, PappersClient, AsyncPappersClient)
 
 
 @pytest.fixture(autouse=True)
-def sleeps(monkeypatch):
+def sleeps(monkeypatch: pytest.MonkeyPatch) -> list[float]:
     delays = []
 
-    async def async_sleep(delay):
+    async def async_sleep(delay: float) -> None:
         delays.append(delay)
 
     monkeypatch.setattr("entreprise_dev._transport.time.sleep", delays.append)
@@ -302,7 +306,7 @@ def sleeps(monkeypatch):
         ("account_usage", [], {}, "GET /v1/account/usage", None),
     ],
 )
-def test_v1_routes(call, method, args, kwargs, expected, body):
+def test_v1_routes(call: Any, method: str, args: Any, kwargs: Any, expected: Any, body: Any) -> None:
     server = Server(reply())
     assert call(server, method, *args, **kwargs) == OK
     [request] = server.requests
@@ -338,7 +342,7 @@ def test_v1_routes(call, method, args, kwargs, expected, body):
         ("download_avis_sirene_pdf", "1"),
     ],
 )
-def test_malformed_identifiers_never_reach_the_network(call, method, argument):
+def test_malformed_identifiers_never_reach_the_network(call: Any, method: str, argument: Any) -> None:
     server = Server(reply())
     with pytest.raises(ValueError):
         call(server, method, argument)
@@ -349,7 +353,7 @@ def test_malformed_identifiers_never_reach_the_network(call, method, argument):
     ("status", "error_type"),
     [(401, AuthenticationError), (403, EntrepriseError), (404, NotFoundError), (500, EntrepriseError)],
 )
-def test_errors_are_typed_and_not_retried(call, status, error_type):
+def test_errors_are_typed_and_not_retried(call: Any, status: int, error_type: Any) -> None:
     server = Server(v1_error(status, "some_code"))
     with pytest.raises(EntrepriseError) as caught:
         call(server, "get_company", SIREN)
@@ -359,7 +363,7 @@ def test_errors_are_typed_and_not_retried(call, status, error_type):
     assert len(server.requests) == 1
 
 
-def test_non_json_error_keeps_status_and_header_request_id(call):
+def test_non_json_error_keeps_status_and_header_request_id(call: Any) -> None:
     server = Server(lambda: httpx.Response(502, text="<html>", headers={"x-request-id": "req_h"}))
     with pytest.raises(EntrepriseError) as caught:
         call(server, "account_usage", options={"max_retries": 0})
@@ -367,14 +371,14 @@ def test_non_json_error_keeps_status_and_header_request_id(call):
 
 
 @pytest.mark.parametrize("status", [429, 502, 503, 504])
-def test_retry_waits_for_retry_after_with_jitter(call, sleeps, status):
+def test_retry_waits_for_retry_after_with_jitter(call: Any, sleeps: list[float], status: int) -> None:
     server = Server(v1_error(status, "busy", retry_after="2"), reply())
     assert call(server, "account_usage") == OK
     assert len(server.requests) == 2
     assert 2 <= sleeps[0] <= 2.5
 
 
-def test_retries_are_bounded(call, sleeps):
+def test_retries_are_bounded(call: Any, sleeps: list[float]) -> None:
     server = Server(v1_error(429, "rate_limited"))
     with pytest.raises(RateLimitError):
         call(server, "account_usage", options={"max_retries": 3})
@@ -383,7 +387,7 @@ def test_retries_are_bounded(call, sleeps):
 
 
 @pytest.mark.parametrize("as_date", [False, True])
-def test_long_retry_after_is_raised_immediately(call, as_date):
+def test_long_retry_after_is_raised_immediately(call: Any, as_date: Any) -> None:
     in_one_hour = datetime.now(timezone.utc) + timedelta(hours=1)
     header = format_datetime(in_one_hour, usegmt=True) if as_date else "3600"
     server = Server(v1_error(429, "quota_exceeded", retry_after=header))
@@ -415,7 +419,9 @@ unsafe_calls = pytest.mark.parametrize(
 
 @unsafe_calls
 @pytest.mark.parametrize("status", [502, 503, 504])
-def test_unsafe_calls_are_not_replayed_on_gateway_errors(call, status, method, args, kwargs):
+def test_unsafe_calls_are_not_replayed_on_gateway_errors(
+    call: Any, status: int, method: str, args: Any, kwargs: Any
+) -> None:
     server = Server(v1_error(status, "unavailable"), reply())
     with pytest.raises(EntrepriseError) as caught:
         call(server, method, *args, **kwargs)
@@ -424,14 +430,16 @@ def test_unsafe_calls_are_not_replayed_on_gateway_errors(call, status, method, a
 
 
 @unsafe_calls
-def test_unsafe_calls_are_replayed_on_429_which_is_refused_before_any_write_or_charge(call, method, args, kwargs):
+def test_unsafe_calls_are_replayed_on_429_which_is_refused_before_any_write_or_charge(
+    call: Any, method: str, args: Any, kwargs: Any
+) -> None:
     server = Server(v1_error(429, "rate_limit_exceeded", retry_after="0"), reply())
     assert call(server, method, *args, **kwargs) == OK
     assert len(server.requests) == 2
 
 
 @pytest.mark.parametrize("name", ["api_token", "api_key", "api-key", "API_Token", "Api_Key"])
-def test_credentials_in_query_parameters_are_refused_without_being_quoted(call, call_v2, name):
+def test_credentials_in_query_parameters_are_refused_without_being_quoted(call: Any, call_v2: Any, name: str) -> None:
     server = Server(reply())
     for run, method in [
         (call_v2, "entreprise"),
@@ -446,7 +454,7 @@ def test_credentials_in_query_parameters_are_refused_without_being_quoted(call, 
 
 
 @pytest.mark.parametrize("client_class", [EntrepriseClient, AsyncEntrepriseClient, PappersClient, AsyncPappersClient])
-def test_invalid_timeouts_and_retry_counts_are_refused(client_class):
+def test_invalid_timeouts_and_retry_counts_are_refused(client_class: Any) -> None:
     invalid = {
         "timeout": [float("inf"), float("nan"), -1, 0, True, None, "10"],
         "max_retries": [float("inf"), float("nan"), -1, 1.5, True, None, "2"],
@@ -460,14 +468,14 @@ def test_invalid_timeouts_and_retry_counts_are_refused(client_class):
 
 @pytest.mark.parametrize("client_class", [EntrepriseClient, AsyncEntrepriseClient, PappersClient, AsyncPappersClient])
 @pytest.mark.parametrize("api_key", ["", "ent_test\n", "ent_tést", None])
-def test_malformed_api_key_is_refused_without_being_quoted(client_class, api_key):
+def test_malformed_api_key_is_refused_without_being_quoted(client_class: Any, api_key: str) -> None:
     with pytest.raises(ValueError) as caught:
         client_class(api_key)
     assert "ent_t" not in str(caught.value)
 
 
 @pytest.mark.parametrize("failure", [v1_error(401, "unauthorized"), httpx.ConnectError("down")])
-def test_api_key_never_appears_in_repr_or_errors(failure):
+def test_api_key_never_appears_in_repr_or_errors(failure: Any) -> None:
     api_key = "ent_test_do_not_leak"
     with EntrepriseClient(api_key, transport=httpx.MockTransport(Server(failure))) as client:
         with pytest.raises(EntrepriseError) as caught:
@@ -476,7 +484,7 @@ def test_api_key_never_appears_in_repr_or_errors(failure):
     assert api_key not in "".join(traceback.format_exception(caught.value))
 
 
-def test_reflected_key_is_masked_in_every_error_field(call, call_v2):
+def test_reflected_key_is_masked_in_every_error_field(call: Any, call_v2: Any) -> None:
     text, masked = "key ent_test and ent_test", "key [redacted] and [redacted]"
     for run, method, body, headers in [
         (call, "account_usage", {"error": {"code": text, "message": text, "request_id": text}}, {}),
@@ -488,7 +496,7 @@ def test_reflected_key_is_masked_in_every_error_field(call, call_v2):
         assert (str(error), error.code, error.request_id) == (masked, masked, masked)
 
 
-def test_error_fields_that_are_not_text_are_ignored(call):
+def test_error_fields_that_are_not_text_are_ignored(call: Any) -> None:
     body = {"error": {"code": ["ent_test"], "message": {"key": "ent_test"}, "request_id": ["ent_test"]}}
     with pytest.raises(EntrepriseError) as caught:
         call(Server(reply(500, body)), "account_usage")
@@ -496,7 +504,7 @@ def test_error_fields_that_are_not_text_are_ignored(call):
 
 
 @pytest.mark.parametrize("raised", [httpx.ReadTimeout("slow"), httpx.ConnectError("down")])
-def test_network_errors_do_not_keep_the_request_and_its_key(call, call_v2, raised):
+def test_network_errors_do_not_keep_the_request_and_its_key(call: Any, call_v2: Any, raised: Any) -> None:
     cut = Server(lambda: httpx.Response(200, stream=Chunks([], raised)))
     for run, server, method in [
         (call, Server(raised), "account_usage"),
@@ -510,17 +518,17 @@ def test_network_errors_do_not_keep_the_request_and_its_key(call, call_v2, raise
         assert caught.value.__context__ is None
 
 
-def test_every_public_type_is_exported():
+def test_every_public_type_is_exported() -> None:
     public = {name for name, value in vars(types).items() if getattr(value, "__module__", "") == types.__name__}
     aliases = {name for name, value in vars(types).items() if get_args(value)}
     assert (public | aliases) - {"T"} <= set(entreprise_dev.__all__)
 
 
-def test_stalled_server_times_out(mode):
+def test_stalled_server_times_out(mode: str) -> None:
     with socket.create_server(("127.0.0.1", 0)) as listener:
-        options = {"base_url": f"http://127.0.0.1:{listener.getsockname()[1]}/v1", "timeout": 0.05, "transport": None}
+        options: dict[str, Any] = {"base_url": f"http://127.0.0.1:{listener.getsockname()[1]}/v1", "timeout": 0.05, "transport": None}
 
-        async def run_async():
+        async def run_async() -> Any:
             async with AsyncEntrepriseClient("ent_test", **options) as client:
                 await client.account_usage()
 
@@ -535,20 +543,20 @@ def test_stalled_server_times_out(mode):
 @pytest.mark.parametrize(
     ("raised", "code"), [(httpx.ReadTimeout("slow"), "timeout"), (httpx.ConnectError("down"), "network_error")]
 )
-def test_network_failures_are_typed(call, raised, code):
+def test_network_failures_are_typed(call: Any, raised: Any, code: str) -> None:
     with pytest.raises(EntrepriseError) as caught:
         call(Server(raised), "account_usage")
     assert (caught.value.status, caught.value.code) == (None, code)
 
 
-def test_invalid_json_success_is_typed(call):
+def test_invalid_json_success_is_typed(call: Any) -> None:
     with pytest.raises(EntrepriseError) as caught:
         call(Server(lambda: httpx.Response(200, text='{"signing_secret": "abc')), "account_usage")
     assert caught.value.code == "invalid_response"
     assert caught.value.__cause__ is None
 
 
-def test_export_decodes_rows_across_arbitrary_chunks(call):
+def test_export_decodes_rows_across_arbitrary_chunks(call: Any) -> None:
     payload = '{"siren":"1","name":"Été\u2028"}\n\n{"siren":"2"}\r\n{"siren":"3"}'.encode()
     stream = Chunks([bytes([byte]) for byte in payload])
     server = Server(lambda: httpx.Response(200, stream=stream))
@@ -558,7 +566,7 @@ def test_export_decodes_rows_across_arbitrary_chunks(call):
     assert stream.closed
 
 
-def test_outreach_export_asks_for_the_cnil_format(call):
+def test_outreach_export_asks_for_the_cnil_format(call: Any) -> None:
     server = Server(lambda: httpx.Response(200, content=b'{"siren":"1","company_name":"ACME"}\n'))
     assert call(server, "iter_outreach_export", departments=["75"], max_rows=5) == [
         {"siren": "1", "company_name": "ACME"}
@@ -573,14 +581,14 @@ def test_outreach_export_asks_for_the_cnil_format(call):
         (Chunks([b'{"siren":\n']), "invalid_response"),
     ],
 )
-def test_broken_export_raises(call, stream, code):
+def test_broken_export_raises(call: Any, stream: Any, code: str) -> None:
     with pytest.raises(EntrepriseError) as caught:
         call(Server(lambda: httpx.Response(200, stream=stream)), "iter_prospection_export")
     assert caught.value.code == code
     assert stream.closed
 
 
-def test_export_retries_429_then_maps_api_errors_and_never_replays_503(call):
+def test_export_retries_429_then_maps_api_errors_and_never_replays_503(call: Any) -> None:
     server = Server(v1_error(429, "rate_limited", retry_after="0"), v1_error(401, "unauthorized"))
     with pytest.raises(AuthenticationError):
         call(server, "iter_prospection_export")
@@ -593,17 +601,18 @@ def test_export_retries_429_then_maps_api_errors_and_never_replays_503(call):
     assert len(gateway.requests) == 1
 
 
-def test_export_is_lazy_and_closes_early():
+def test_export_is_lazy_and_closes_early() -> None:
     stream = Chunks([b'{"siren":"1"}\n'], AssertionError("read too far"))
     server = Server(lambda: httpx.Response(200, stream=stream))
     with EntrepriseClient("ent_test", transport=httpx.MockTransport(server)) as client:
         rows = client.iter_prospection_export()
-        assert next(rows) == {"siren": "1"}
+        first: Any = next(rows)
+        assert first == {"siren": "1"}
         rows.close()
     assert stream.closed
 
 
-def test_pappers_host_auth_and_siret(call_v2):
+def test_pappers_host_auth_and_siret(call_v2: Any) -> None:
     company = {"siren": SIREN, "etablissement": {"siret": SIRET}, "finances": None}
     server = Server(reply(206, company))
     assert call_v2(server, "entreprise", siren="552081317", siret=SIRET) == company
@@ -613,7 +622,7 @@ def test_pappers_host_auth_and_siret(call_v2):
     assert "authorization" not in request.headers
 
 
-def test_pappers_recherche_cursor_and_type_drift(call_v2):
+def test_pappers_recherche_cursor_and_type_drift(call_v2: Any) -> None:
     results = [{"siren": SIREN, "entreprise_cessee": 0}]
     first, last = {"resultats": results, "total": 2, "curseurSuivant": "c+2="}, {"resultats": results, "total": 2}
     server = Server(reply(200, first), reply(200, last))
@@ -626,11 +635,11 @@ def test_pappers_recherche_cursor_and_type_drift(call_v2):
 PDF = b"%PDF\xff\x00"
 
 
-def pdf_reply():
+def pdf_reply() -> httpx.Response:
     return httpx.Response(200, content=PDF, headers={"content-type": "application/pdf"})
 
 
-def test_pappers_suggestions_and_jetons(call_v2):
+def test_pappers_suggestions_and_jetons(call_v2: Any) -> None:
     suggestions = {"resultats_nom_entreprise": [{"siren": SIREN}]}
     jetons = {"jetons_abonnement": 10, "jetons_abonnement_utilises": 2, "jetons_pay_as_you_go_restants": 0}
     server = Server(reply(200, suggestions), reply(200, jetons))
@@ -658,7 +667,7 @@ def test_pappers_suggestions_and_jetons(call_v2):
         ("extrait_inpi", None, {"siret": SIRET}, f"extrait_inpi?siret={SIRET}"),
     ],
 )
-def test_pappers_pdfs(call_v2, method, argument, options, expected):
+def test_pappers_pdfs(call_v2: Any, method: str, argument: Any, options: Any, expected: Any) -> None:
     server = Server(pdf_reply, reply(404, {"statusCode": 404, "error": "Not Found", "message": "Introuvable"}))
     assert call_v2(server, method, argument, **options) == PDF
     assert server.requests[0].url.raw_path.decode() == f"/v2/document/{expected}"
@@ -667,7 +676,7 @@ def test_pappers_pdfs(call_v2, method, argument, options, expected):
         call_v2(server, method, argument, **options)
 
 
-def test_pappers_flat_errors_and_no_redirect(call_v2):
+def test_pappers_flat_errors_and_no_redirect(call_v2: Any) -> None:
     server = Server(
         reply(404, {"statusCode": 404, "error": "Not Found", "message": "Introuvable"}),
         lambda: httpx.Response(302, headers={"location": "https://other.test"}),
@@ -852,7 +861,7 @@ IP: CompanyIp = {
         ("get_ip", IP),
     ],
 )
-def test_intelligence_payloads(call, method, data):
+def test_intelligence_payloads(call: Any, method: str, data: Any) -> None:
     assert call(Server(reply(200, {"data": data, "meta": {}})), method, SIREN)["data"] == data
 
 
@@ -902,7 +911,7 @@ NOTICES: list[BodaccNotice] = [
 ]
 
 
-def test_bodacc_notices_and_pagination(call):
+def test_bodacc_notices_and_pagination(call: Any) -> None:
     server = Server(
         reply(200, {"data": NOTICES, "meta": {"total": 4, "truncated": True, "next_cursor": "c2"}}),
         reply(200, {"data": [{"id": "A4"}], "meta": {"total": 4, "truncated": False}}),
@@ -914,7 +923,7 @@ def test_bodacc_notices_and_pagination(call):
     assert server.requests[0].url.query == b"limit=3"
 
 
-def test_bodacc_types():
+def test_bodacc_types() -> None:
     server = Server(reply(200, {"data": NOTICES, "meta": {"total": 3}}))
     with EntrepriseClient("ent_test", transport=httpx.MockTransport(server)) as client:
         page = client.get_bodacc(SIREN)
@@ -924,7 +933,7 @@ def test_bodacc_types():
     assert assert_type(page["data"][1]["modification_topics"], list[str]) == ["head_office", "capital"]
 
 
-def test_intelligence_types():
+def test_intelligence_types() -> None:
     server = Server(
         reply(200, {"data": SIGNALS, "meta": {}}), reply(200, {"data": DECISIONS, "meta": {"source": "judilibre"}})
     )
@@ -942,7 +951,7 @@ async def _async_court_decisions_types(client: AsyncEntrepriseClient) -> None:
     assert_type(result["meta"], CourtDecisionsMeta)
 
 
-def test_local_dataset_types(call):
+def test_local_dataset_types(call: Any) -> None:
     payloads = (PROPERTIES, CONTRACTS, HISTORY, GROUP, COMPLIANCE, IP)
     server = Server(*(reply(200, {"data": data, "meta": {}}) for data in payloads))
     with EntrepriseClient("ent_test", transport=httpx.MockTransport(server)) as client:
@@ -968,7 +977,7 @@ async def _async_local_dataset_types(client: AsyncEntrepriseClient) -> None:
     assert_type(await client.get_ip(SIREN), LocalDataResponse[CompanyIp])
 
 
-def test_local_dataset_meta_and_nullability():
+def test_local_dataset_meta_and_nullability() -> None:
     meta: LocalDataMeta = {"source": "unavailable", "page": 1, "per_page": 20}
     assert_type(meta["source"], LocalDataSource)
     assert_type(meta["page"], int)
@@ -983,7 +992,7 @@ def test_local_dataset_meta_and_nullability():
     assert_type(COMPLIANCE["conventions_collectives"][0]["idcc"], str)
     assert_type(IP["marques"]["items"][0]["numero"], str)
     assert_type(IP["marques"]["items"][0]["deposants"], list[TitleHolder])
-    required = {
+    required: dict[Any, set[str]] = {
         PropertyParcel: set(),
         PropertyPremises: set(),
         PublicContract: {"siret"},
@@ -1016,7 +1025,7 @@ def test_local_dataset_meta_and_nullability():
     }
 
 
-def test_v1_local_datasets_keep_the_null_siret_of_a_masked_establishment():
+def test_v1_local_datasets_keep_the_null_siret_of_a_masked_establishment() -> None:
     party: ContractParty = {"siren": "552100554", "siret": None, "nom": "B"}
     link: EstablishmentSuccession = {"siret": None, "etablissement": {"siren": "552100554", "siret": None}}
     organisation: DpoOrganisation = {"siren": "552100554", "siret": None, "nom": "B"}
@@ -1052,7 +1061,7 @@ def test_v1_local_datasets_keep_the_null_siret_of_a_masked_establishment():
         ("download_document", "a.b+c", "documents/download?token=a.b%2Bc"),
     ],
 )
-def test_v1_pdfs(call, method, argument, path):
+def test_v1_pdfs(call: Any, method: str, argument: Any, path: str) -> None:
     server = Server(pdf_reply, v1_error(404, "not_found"))
     assert call(server, method, argument) == PDF
     assert server.requests[0].url.raw_path.decode() == f"/v1/{path}"
@@ -1061,7 +1070,7 @@ def test_v1_pdfs(call, method, argument, path):
         call(server, method, argument)
 
 
-def test_pappers_accounts_documents_and_association(call_v2):
+def test_pappers_accounts_documents_and_association(call_v2: Any) -> None:
     accounts = {"2024": [{"date_cloture": "2024-12-31", "sections": [], "ratios": {"BFR": None}}]}
     documents = {"resultats": [], "total": 0, "page": 1}
     association = {"id_association": "W393000078", "denomination": None}
@@ -1078,7 +1087,7 @@ def test_pappers_accounts_documents_and_association(call_v2):
     ]
 
 
-def test_pappers_directors_and_publications():
+def test_pappers_directors_and_publications() -> None:
     directors: PappersPage[PappersDirigeant] = {
         "resultats": [{"nom": "DUPONT", "personne_morale": False, "entreprises": [{"siren": SIREN}]}],
         "total": 1,
@@ -1120,3 +1129,37 @@ def test_pappers_directors_and_publications():
         f"/v2/recherche-publications?q=vente&siren={SIREN}&type_publication=collective&date_publication_min=2025-01-01"
         + "&date_publication_max=2025-12-31&page=2&par_page=5",
     ]
+
+
+def test_company_signals_director_sanction_hits_are_typed() -> None:
+    hits: list[DirectorSanctionHit] = [
+        {
+            "registre_id": "11",
+            "normalized_name": "GELEE ROSE",
+            "confidence": "exact_name_and_birth_month",
+            "nom": "GELEE",
+            "prenom": "Rose",
+            "qualite": "Président de SAS",
+            "source": "dg_tresor",
+            "verification_required": True,
+        },
+        {
+            "registre_id": "12",
+            "normalized_name": "MARTIN ZOE",
+            "confidence": "name_homonym_warning",
+            "nom": "MARTIN",
+            "prenom": "Zoé",
+            "qualite": None,
+            "source": "dg_tresor",
+            "verification_required": True,
+        },
+    ]
+    server = Server(reply(200, {"data": {**SIGNALS, "director_sanction_hits": hits}, "meta": {}}))
+    with EntrepriseClient("ent_test", transport=httpx.MockTransport(server)) as client:
+        signals = assert_type(client.get_company_signals(SIREN)["data"], CompanySignals)
+    received = assert_type(signals["director_sanction_hits"], list[DirectorSanctionHit])
+    assert received == hits
+    exact, homonym = received
+    assert_type(exact["confidence"], Literal["exact_name_and_birth_month", "name_homonym_warning"])
+    assert exact["confidence"] == "exact_name_and_birth_month"
+    assert homonym["confidence"] == "name_homonym_warning"

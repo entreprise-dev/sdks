@@ -137,7 +137,8 @@ class SyncTransport:
 
     def json(self, route: Route[T]) -> T:
         response = self.content(route)
-        return _parse_json(response.content, response.status_code)
+        data: T = _parse_json(response.content, response.status_code)
+        return data
 
     def ndjson(self, route: Route[T]) -> Generator[T, None, None]:
         response = self._open(route)
@@ -186,7 +187,8 @@ class AsyncTransport:
 
     async def json(self, route: Route[T]) -> T:
         response = await self.content(route)
-        return _parse_json(response.content, response.status_code)
+        data: T = _parse_json(response.content, response.status_code)
+        return data
 
     async def ndjson(self, route: Route[T]) -> AsyncGenerator[T, None]:
         response = await self._open(route)

@@ -15,7 +15,7 @@ Official developer packages for **[entreprise.dev](https://entreprise.dev)**, th
 
 - **Native `/v1` API**: `https://api.entreprise.dev/v1` ([OpenAPI](https://api.entreprise.dev/openapi.json))
 - **Pappers v2 Compatible Bridge**: `https://compat.entreprise.dev/v2` *(independent service, not affiliated with Pappers)*
-- **Remote MCP Server (32 tools, OAuth 2.1 + PKCE, ChatGPT & Claude Apps)**: `https://api.entreprise.dev/mcp`
+- **Remote MCP Server (33 tools, OAuth 2.1 + PKCE, ChatGPT & Claude Apps)**: `https://api.entreprise.dev/mcp`
 - **LLM Documentation Index**: `https://entreprise.dev/llms.txt`
 
 ## Quick Start
