@@ -1,6 +1,6 @@
 {
   "name": "@entreprise-dev/sdk",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Official TypeScript SDK for Entreprise.dev, the French company data API (SIREN, SIRET, INPI, BODACC)",
   "license": "MIT",
   "author": "Entreprise.dev (https://entreprise.dev)",
@@ -18,7 +18,7 @@
   "files": ["dist", "README.md", "LICENSE"],
   "types": "./dist/index.d.ts",
   "exports": {
-    ".": { "types": "./dist/index.d.ts", "default": "./dist/index.js" }
+    ".": { "types": "./dist/index.d.ts", "import": "./dist/index.js", "module-sync": "./dist/index.js" }
   },
   "publishConfig": { "access": "public" },
   "scripts": {

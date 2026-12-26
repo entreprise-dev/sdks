@@ -134,24 +134,21 @@ console.log(data.titulaire.total, data.titulaire.items[0]?.acheteur?.nom);
 
 ### Annual accounts and associations
 
-These routes have no SDK method yet: call them over HTTP with the same key.
-
 ```ts
-const response = await fetch("https://api.entreprise.dev/v1/companies/780129987/accounts", {
-  headers: { authorization: `Bearer ${process.env.ENTREPRISE_API_KEY}` },
-  signal: AbortSignal.timeout(30_000),
-});
-if (!response.ok) throw new Error(`HTTP ${response.status}`);
-const { data: filings } = await response.json();
+const { data: filings } = await client.getCompanyAnnualAccounts("780129987");
+console.log(filings[0]?.date_cloture, filings[0]?.pages.length);
+
+const { data: associations } = await client.searchAssociations({ q: "escalade", departement: "75" });
+const { data: association } = await client.getAssociation("W751234567");
 ```
 
-| Endpoint | Returns |
+| Method | Returns |
 | --- | --- |
-| `GET /v1/companies/{siren}/accounts` | Annual accounts filed with the INPI, line by line. A confidential filing is listed without its figures |
-| `GET /v1/associations/{rna}` | One association from the RNA register, by RNA number (`W` and 9 characters) |
-| `GET /v1/associations/search` | Associations by name or purpose |
+| `getCompanyAnnualAccounts(siren)` | Annual accounts filed with the INPI, line by line. A confidential filing is listed without its figures |
+| `getAssociation(id)` | One association of the RNA register, by RNA number (`W` and 9 characters) |
+| `searchAssociations({ q, departement, active_only, page, per_page })` | Active associations by name or purpose, unless `active_only` is false |
 
-Parameters, response schemas and credits are in the [OpenAPI document](https://api.entreprise.dev/openapi.json).
+Each call costs 1 credit. For the association of a SIREN, use `PappersClient.association`. As with the open datasets, `meta.source` is `unavailable` when the register is not loaded.
 
 ### Webhooks
 
@@ -201,15 +198,17 @@ const { data: alert } = await client.createAlert({
   naf_prefixes: ["56.10A"],
   departements: ["75"],
   channel_type: "email", // or "webhook" with webhook_id
-  email_to: "alerts@example.com",
+  email_to: process.env.ENTREPRISE_ACCOUNT_EMAIL!,
 });
 const { data: deliveries } = await client.listAlertDeliveries(alert.id);
 ```
 
+`email_to` must be the email address of your account.
+
 Watch up to 100 known companies in one call:
 
 ```ts
-const { data } = await client.watchCompaniesBulk({ sirens: ["780129987", "552081317"], email_to: "alerts@example.com" });
+const { data } = await client.watchCompaniesBulk({ sirens: ["780129987", "552081317"], email_to: process.env.ENTREPRISE_ACCOUNT_EMAIL! });
 console.log(data.added, data.skipped, data.invalid);
 ```
 
@@ -258,7 +257,7 @@ new EntrepriseClient({ apiKey: process.env.ENTREPRISE_API_KEY!, timeoutMs: 10_00
 
 - `429` is retried twice by default, with jittered exponential backoff on top of `Retry-After`.
 - A `Retry-After` above 30 seconds is raised at once: the monthly quota is used up.
-- Every call that can cost a credit, and every creation, is sent again only on `429`. A `502`, `503` or `504` is raised at once, so the SDK never causes a duplicate charge or write. Free lists, deletions and `accountUsage` are also retried on those three.
+- Every call that can cost a credit, every creation and every deletion is sent again only on `429`. A `502`, `503` or `504` is raised at once, so the SDK never causes a duplicate charge or write. Free lists and `accountUsage` are also retried on those three.
 - `timeoutMs` (30 000 by default) bounds the wait for headers, then for the body, or for each chunk of an export.
 - Timeouts, network failures and interrupted exports throw. They are not retried.
 
@@ -270,7 +269,7 @@ Every request and response type is exported:
 import type { CompanyProfile, CompanySignals, SearchParams } from "@entreprise-dev/sdk";
 ```
 
-The package is ESM only.
+The package is ESM only. `require()` also works on Node versions that can load ES modules (20.19, 22.12 and later).
 
 ## Contributing
 

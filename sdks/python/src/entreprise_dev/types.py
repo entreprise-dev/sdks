@@ -294,6 +294,88 @@ class SearchResponse(TypedDict):
     facets: NotRequired[FacetBuckets]
 
 
+class LiasseLine(TypedDict):
+    """One line of a tax form. The meaning of `m1` to `m4` depends on the page and the code."""
+
+    code: str
+    m1: NotRequired[int]
+    m2: NotRequired[int]
+    m3: NotRequired[int]
+    m4: NotRequired[int]
+
+
+class AccountPage(TypedDict):
+    numero: int
+    liasses: list[LiasseLine]
+
+
+class AnnualAccountFiling(TypedDict):
+    """A confidential filing has no page, and none of the optional fields."""
+
+    id: str
+    date_cloture: str | None
+    date_depot: str | None
+    type_bilan: str | None
+    confidentiality: str | None
+    is_confidential: bool
+    pages: list[AccountPage]
+    num_chrono: NotRequired[str]
+    code_greffe: NotRequired[str]
+    code_devise: NotRequired[str]
+    duree_exercice: NotRequired[int]  # in months
+    updated_at: NotRequired[str]
+
+
+class AnnualAccountsMeta(ResponseMeta):
+    source: Required[Literal["inpi_rne_local", "unavailable"]]  # `unavailable`: an empty list proves nothing
+    count: Required[int]
+
+
+class AnnualAccountsResponse(TypedDict):
+    data: list[AnnualAccountFiling]
+    meta: AnnualAccountsMeta
+
+
+class Association(TypedDict, total=False):
+    """One association of the RNA register."""
+
+    rna_id: Required[str]
+    id_ex: str
+    siret: str
+    siren: str
+    rup_mi: str
+    date_creat: str
+    date_decla: str
+    date_publi: str
+    date_disso: str
+    nature: str
+    groupement: str
+    titre: str
+    titre_court: str
+    objet: str
+    objet_social1: str
+    objet_social2: str
+    code_insee: str
+    code_postal: str
+    commune: str
+    departement: str
+    siteweb: str
+    position: str  # `A` active, `D` dissolved
+    maj_time: str
+
+
+class AssociationsMeta(ResponseMeta):
+    source: Required[Literal["rna_local", "unavailable"]]  # `unavailable`: an empty list proves nothing
+    count: Required[int]  # rows of this page
+    page: Required[int]
+    per_page: Required[int]
+
+
+class AssociationsResponse(TypedDict):
+    data: list[Association]
+    meta: AssociationsMeta
+
+
 class ConventionCollective(TypedDict):
     """Collective agreement."""
 
@@ -331,8 +413,28 @@ class FreshnessInfo(TypedDict):
     partial: bool
 
 
+class IdccEntry(TypedDict):
+    code: str
+    label: NotRequired[str]
+
+
+class CompanyEnrichment(TypedDict, total=False):
+    """Open-data labels. A flag is False when the source lists the company without a current certification."""
+
+    tva_verified: str
+    lei: str
+    lei_status: str
+    idcc: list[IdccEntry]
+    est_rge: bool
+    est_qualiopi: bool
+    est_bio: bool
+    est_epv: bool
+    egapro_score: int
+    egapro_year: int
+
+
 class CompanyProfile(TypedDict, total=False):
-    siren: str
+    siren: Required[str]
     denomination: str | None
     sigle: str | None
     categorie_juridique: str | None
@@ -358,6 +460,24 @@ class CompanyProfile(TypedDict, total=False):
     numero_rcs: str | None
     statut_rcs: str | None
     numero_tva_intracommunautaire: str | None
+    nom_personne_physique: str | None
+    prenom_usuel: str | None
+    sexe: str | None
+    domaine_activite: str | None
+    naf_nomenclature: str | None
+    forme_exercice: str | None
+    annee_effectif: int | None
+    date_cloture_exercice: str | None
+    associe_unique: bool | None
+    code_greffe: str | None
+    statut_rne: str | None
+    duree_personne_morale: int | None
+    date_immatriculation_rne: str | None
+    date_immatriculation_rcs: str | None
+    date_debut_activite: str | None
+    derniere_mise_a_jour_rne: str | None
+    derniere_mise_a_jour_sirene: str | None
+    qualite_artisan: bool | None
     siege: Establishment | None
     etablissements: list[Establishment]
     etablissements_count: int
@@ -368,6 +488,12 @@ class CompanyProfile(TypedDict, total=False):
     conventions_collectives: list[ConventionCollective]
     documents: list[CompanyDocument]
     source_freshness: FreshnessInfo
+    activites_rne: list[str]
+    formes_exercice: list[str]
+    est_rge: bool  # absent, not None, when the source does not list the company
+    est_organisme_formation: bool
+    enrichment: CompanyEnrichment
+    provenance: list[ProvenanceClaim]
 
 
 class HealthSignals(TypedDict):
@@ -605,8 +731,34 @@ class AccountUsage(TypedDict):
 PappersBoolean = bool | Literal[0, 1]
 
 
+class PappersRechercheParams(TypedDict, total=False):
+    """List filters are comma-separated. A filter that is not listed here is refused with a 400."""
+
+    q: str
+    precision: Literal["standard", "exacte", "approximative"]
+    page: int
+    par_page: int
+    curseur: str  # start with `*`, then pass the previous `curseurSuivant`
+    par_curseur: int
+    code_naf: str
+    code_postal: str
+    departement: str
+    region: str  # INSEE region codes
+    code_commune: str
+    categorie_juridique: str
+    tranche_effectif: str  # INSEE workforce codes, such as `11,12`
+    tranche_effectif_min: str
+    tranche_effectif_max: str
+    date_creation_min: str  # a first of January, such as `01-01-2020`
+    date_creation_max: str  # a 31 December, such as `31-12-2024`
+    entreprise_cessee: PappersBoolean
+    entreprise_employeuse: PappersBoolean
+    economie_sociale_solidaire: PappersBoolean
+    societe_a_mission: PappersBoolean
+
+
 class PappersEntreprise(TypedDict, total=False):
-    siren: str
+    siren: Required[str]
     siren_formate: str | None
     nom_entreprise: str | None
     denomination: str | None
@@ -747,7 +899,7 @@ class PappersDocument(TypedDict):
 
 
 class PappersAssociation(TypedDict, total=False):
-    id_association: str
+    id_association: Required[str]
     denomination: str | None
     siren: str | None
     siret: str | None

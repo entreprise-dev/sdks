@@ -97,9 +97,8 @@ npx skills add entreprise-dev/sdks --skill entreprise-dev
 | `get_company_annual_accounts` | Filed annual accounts, line by line, without confidential figures |
 | `get_association`, `search_associations` | Associations from the RNA register, by number, name or purpose |
 | `get_establishment`, `batch_companies` | One establishment by SIRET, up to 100 companies at once |
-| `get_company_directors`, `get_company_financials`, `get_company_annual_accounts`, `get_company_court_decisions`, `get_company_properties`, `get_company_contracts`, `get_company_history`, `get_company_group`, `get_company_compliance`, `get_company_ip` | One section of a company |
+| `get_company_directors`, `get_company_financials`, `get_company_court_decisions`, `get_company_properties`, `get_company_contracts`, `get_company_history`, `get_company_group`, `get_company_compliance`, `get_company_ip` | One section of a company |
 | `get_company_bodacc` | Full BODACC history, page by page, filtered by `famille`, `date_min` and `date_max` |
-| `get_association`, `search_associations` | Associations of the RNA register |
 | `list_watches`, `watch_company`, `watch_companies_bulk`, `unwatch_company` | Watched companies, by webhook or email |
 | `list_alerts`, `create_alert`, `delete_alert`, `list_alert_deliveries` | Saved alerts on market events |
 | `list_webhooks`, `create_webhook`, `delete_webhook` | Webhooks |

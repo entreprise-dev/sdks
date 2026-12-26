@@ -20,6 +20,11 @@ import type {
   PappersSuiviJetons,
 } from "./types.ts";
 
+/** `siret` for 14 digits, `siren` otherwise. */
+function companyQuery(identifier: string): { siren: string } | { siret: string } {
+  return identifier.replace(/\s/g, "").length === 14 ? { siret: identifier } : { siren: identifier };
+}
+
 /** Client compatible with the Pappers v2 API. Not affiliated with Pappers. */
 export class PappersClient {
   readonly #transport: Transport;
@@ -67,14 +72,14 @@ export class PappersClient {
     return this.#transport.json({ path: "/suivi-jetons" });
   }
 
-  /** Returns the PDF bytes. */
-  async documentStatuts(siren: string): Promise<Uint8Array> {
-    return this.#pdf("/document/statuts", { siren });
+  /** Takes a SIREN or a SIRET. Returns the PDF bytes of the latest articles, or of those of the given year. */
+  async documentStatuts(identifier: string, options: { annee?: number } = {}): Promise<Uint8Array> {
+    return this.#pdf("/document/statuts", { ...companyQuery(identifier), ...options });
   }
 
-  /** Returns the PDF bytes of the latest accounts, or of the given fiscal year. */
-  async documentComptesAnnuels(siren: string, options: { annee?: number } = {}): Promise<Uint8Array> {
-    return this.#pdf("/document/comptes-annuels", { siren, ...options });
+  /** Takes a SIREN or a SIRET. Returns the PDF bytes of the latest accounts, or of the given fiscal year. */
+  async documentComptesAnnuels(identifier: string, options: { annee?: number } = {}): Promise<Uint8Array> {
+    return this.#pdf("/document/comptes-annuels", { ...companyQuery(identifier), ...options });
   }
 
   /** Returns the PDF bytes of the filing whose `token` was listed by `entreprise`. */
@@ -82,20 +87,19 @@ export class PappersClient {
     return this.#pdf("/document/telechargement", { token });
   }
 
-  /** Returns the PDF bytes of the Entreprise.dev company summary. */
-  async extraitPappers(siren: string): Promise<Uint8Array> {
-    return this.#pdf("/document/extrait_pappers", { siren });
+  /** Takes a SIREN or a SIRET. Returns the PDF bytes of the Entreprise.dev company summary. */
+  async extraitPappers(identifier: string): Promise<Uint8Array> {
+    return this.#pdf("/document/extrait_pappers", companyQuery(identifier));
   }
 
-  /** Returns the PDF bytes of the same summary, which is not the official INPI extract. */
-  async extraitInpi(siren: string): Promise<Uint8Array> {
-    return this.#pdf("/document/extrait_inpi", { siren });
+  /** Takes a SIREN or a SIRET. Returns the PDF bytes of the same summary, which is not the official INPI extract. */
+  async extraitInpi(identifier: string): Promise<Uint8Array> {
+    return this.#pdf("/document/extrait_inpi", companyQuery(identifier));
   }
 
   /** Returns the PDF bytes for the head office of a SIREN, or for the establishment of a SIRET. */
   async avisSituationInsee(identifier: string): Promise<Uint8Array> {
-    const name = identifier.replace(/\s/g, "").length === 14 ? "siret" : "siren";
-    return this.#pdf("/document/avis_situation_insee", { [name]: identifier });
+    return this.#pdf("/document/avis_situation_insee", companyQuery(identifier));
   }
 
   #pdf(path: string, query: object): Promise<Uint8Array> {

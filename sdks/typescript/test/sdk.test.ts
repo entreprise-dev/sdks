@@ -12,6 +12,9 @@ import {
   RateLimitError,
 } from "../src/index.ts";
 import type {
+  AnnualAccountsResponse,
+  AssociationsResponse,
+  CompanyProfile,
   CourtDecisionsResponse,
   AlertEventType,
   CreateAlertParams,
@@ -109,7 +112,7 @@ const alertParams: CreateAlertParams = {
   event_types: alertEvents,
   departements: ["75"],
   channel_type: "email",
-  email_to: "a@b.fr",
+  email_to: "user@example.test",
 };
 const v1Routes: [string, (client: EntrepriseClient) => Promise<unknown>, string, unknown?][] = [
   ["getCompany", (c) => c.getCompany("780129987"), "GET /v1/companies/780129987"],
@@ -124,6 +127,14 @@ const v1Routes: [string, (client: EntrepriseClient) => Promise<unknown>, string,
   ["batchCompanies", (c) => c.batchCompanies(["780129987"]), "POST /v1/companies/batch", { sirens: ["780129987"] }],
   ["getDirectors", (c) => c.getDirectors("780129987"), "GET /v1/companies/780129987/directors"],
   ["getFinancials", (c) => c.getFinancials("780129987"), "GET /v1/companies/780129987/financials"],
+  ["getCompanyAnnualAccounts", (c) => c.getCompanyAnnualAccounts("780129987"), "GET /v1/companies/780129987/accounts"],
+  ["getAssociation", (c) => c.getAssociation(" w2a1234567 "), "GET /v1/associations/W2A1234567"],
+  ["searchAssociations", (c) => c.searchAssociations({ q: "a&b" }), "GET /v1/associations/search?q=a%26b"],
+  [
+    "searchAssociations filters",
+    (c) => c.searchAssociations({ q: "judo", departement: "75", active_only: false, page: 2, per_page: 50 }),
+    "GET /v1/associations/search?q=judo&departement=75&active_only=false&page=2&per_page=50",
+  ],
   ["getBodacc", (c) => c.getBodacc("780129987"), "GET /v1/companies/780129987/bodacc"],
   [
     "getBodacc page",
@@ -169,15 +180,15 @@ const v1Routes: [string, (client: EntrepriseClient) => Promise<unknown>, string,
   ],
   [
     "createWatch by email",
-    (c) => c.createWatch({ siren: "780129987", email_to: "a@b.fr" }),
+    (c) => c.createWatch({ siren: "780129987", email_to: "user@example.test" }),
     "POST /v1/watches",
-    { siren: "780129987", email_to: "a@b.fr" },
+    { siren: "780129987", email_to: "user@example.test" },
   ],
   [
     "watchCompaniesBulk",
-    (c) => c.watchCompaniesBulk({ sirens: ["780129987", "552081317"], email_to: "a@b.fr" }),
+    (c) => c.watchCompaniesBulk({ sirens: ["780129987", "552081317"], email_to: "user@example.test" }),
     "POST /v1/watches/bulk",
-    { sirens: ["780129987", "552081317"], email_to: "a@b.fr" },
+    { sirens: ["780129987", "552081317"], email_to: "user@example.test" },
   ],
   ["listAlerts", (c) => c.listAlerts(), "GET /v1/alerts"],
   ["createAlert", (c) => c.createAlert(alertParams), "POST /v1/alerts", alertParams],
@@ -215,6 +226,10 @@ test("malformed identifiers never reach the network", async (t) => {
   await assert.rejects(server.v1().deleteWatch("1"), TypeError);
   await assert.rejects(server.v1().watchCompaniesBulk({ sirens: ["780129987", "1"] }), TypeError);
   await assert.rejects(server.v1().getCompanySignals("1"), TypeError);
+  await assert.rejects(server.v1().getCompanyAnnualAccounts("1"), TypeError);
+  for (const id of ["780129987", "W12345678", "W75123456X", "../webhooks"]) {
+    await assert.rejects(server.v1().getAssociation(id), /RNA number/);
+  }
   await assert.rejects(server.v1().getCourtDecisions("1"), TypeError);
   await assert.rejects(server.v1().getProperties("1"), TypeError);
   await assert.rejects(server.v1().getContracts("1"), TypeError);
@@ -283,7 +298,7 @@ test("a long Retry-After is raised immediately, in seconds or as a date", async 
   assert.equal(server.requests.length, 2);
 });
 
-const unsafePosts: Record<string, (client: EntrepriseClient) => Promise<unknown>> = {
+const unsafeCalls: Record<string, (client: EntrepriseClient) => Promise<unknown>> = {
   getCompany: (client) => client.getCompany("780129987"),
   search: (client) => client.search({ q: "renault" }),
   streamProspectionExport: (client) => client.streamProspectionExport({ q: "renault" }).next(),
@@ -292,9 +307,15 @@ const unsafePosts: Record<string, (client: EntrepriseClient) => Promise<unknown>
   createWatch: (client) => client.createWatch({ siren: "780129987" }),
   watchCompaniesBulk: (client) => client.watchCompaniesBulk({ sirens: ["780129987"] }),
   createAlert: (client) => client.createAlert(alertParams),
+  deleteWebhook: (client) => client.deleteWebhook("1"),
+  deleteWatch: (client) => client.deleteWatch("780129987"),
+  deleteAlert: (client) => client.deleteAlert("1"),
+  getCompanyAnnualAccounts: (client) => client.getCompanyAnnualAccounts("780129987"),
+  getAssociation: (client) => client.getAssociation("W751234567"),
+  searchAssociations: (client) => client.searchAssociations({ q: "judo" }),
 };
 for (const status of [502, 503, 504]) {
-  for (const [name, post] of Object.entries(unsafePosts)) {
+  for (const [name, post] of Object.entries(unsafeCalls)) {
     test(`${name} is not replayed on ${status}`, async (t) => {
       const server = await serve(t, v1Error(status, "unavailable"), ok);
       assert.equal((await failure(post(server.v1()))).status, status);
@@ -303,7 +324,7 @@ for (const status of [502, 503, 504]) {
   }
 }
 
-for (const [name, post] of Object.entries(unsafePosts)) {
+for (const [name, post] of Object.entries(unsafeCalls)) {
   test(`${name} is replayed on 429, which is refused before any write or charge`, async (t) => {
     const server = await serve(t, v1Error(429, "rate_limit_exceeded", { "retry-after": "0" }), ok);
     await post(server.v1());
@@ -347,6 +368,22 @@ test("the API key never appears in the client, in an error or in its causes", as
   }
   for (let i = 0; i < 2; i++) {
     const error = await failure(server.v1({ apiKey }).accountUsage());
+    assert.ok(!inspect(error, { depth: null, showHidden: true }).includes(apiKey));
+  }
+});
+
+test("a key reflected by the server is masked in every error field", async (t) => {
+  const apiKey = "ent_test_do_not_leak";
+  const text = `key ${apiKey} and ${apiKey}`;
+  const masked = "key [redacted] and [redacted]";
+  const server = await serve(
+    t,
+    json(401, { error: { code: text, message: text, request_id: text } }),
+    json(401, { statusCode: 401, error: text, message: text }, { "x-request-id": text }),
+  );
+  for (const call of [() => server.v1({ apiKey }).accountUsage(), () => server.v2({ apiKey }).suiviJetons()]) {
+    const error = await failure(call());
+    assert.deepEqual([error.message, error.code, error.requestId], [masked, masked, masked]);
     assert.ok(!inspect(error, { depth: null, showHidden: true }).includes(apiKey));
   }
 });
@@ -901,6 +938,10 @@ type Clients = Awaited<ReturnType<typeof serve>>;
 const pdfRoutes: [string, (server: Clients) => Promise<Uint8Array>][] = [
   ["/v1/companies/780129987/fiche.pdf", (s) => s.v1().downloadFichePdf("780129987")],
   ["/v1/companies/780129987/avis-sirene.pdf", (s) => s.v1().downloadAvisSirenePdf("780129987")],
+  ["/v2/document/statuts?siret=78012998703591&annee=2024", (s) => s.v2().documentStatuts("78012998703591", { annee: 2024 })],
+  ["/v2/document/comptes-annuels?siret=78012998703591", (s) => s.v2().documentComptesAnnuels("78012998703591")],
+  ["/v2/document/extrait_pappers?siret=78012998703591", (s) => s.v2().extraitPappers("78012998703591")],
+  ["/v2/document/extrait_inpi?siret=78012998703591", (s) => s.v2().extraitInpi("78012998703591")],
   ["/v1/documents/download?token=a.b%2Bc", (s) => s.v1().downloadDocument("a.b+c")],
   ["/v2/document/extrait_pappers?siren=780129987", (s) => s.v2().extraitPappers("780129987")],
   ["/v2/document/extrait_inpi?siren=780129987", (s) => s.v2().extraitInpi("780129987")],
@@ -918,6 +959,36 @@ for (const [url, download] of pdfRoutes) {
     assert.equal((await failure(download(server))).status, 404);
   });
 }
+
+test("v1 accounts, associations and profile are typed", async (t) => {
+  const accounts: AnnualAccountsResponse = {
+    data: [{
+      id: "f1", date_cloture: "2024-12-31", date_depot: null, type_bilan: "C", confidentiality: null, is_confidential: false,
+      pages: [{ numero: 1, liasses: [{ code: "FL", m1: 10 }] }],
+    }],
+    meta: { source: "inpi_rne_local", count: 1 },
+  };
+  const associations: AssociationsResponse = {
+    data: [{ rna_id: "W751234567", titre: "JUDO", position: "A" }],
+    meta: { source: "rna_local", count: 1, page: 1, per_page: 20 },
+  };
+  const profile: CompanyProfile = {
+    siren: "780129987", statut_rne: null, annee_effectif: 2023, est_rge: true, activites_rne: ["a"],
+    enrichment: { idcc: [{ code: "650" }], egapro_score: 90 },
+    provenance: [{ section: "s", source: "insee", source_url: null, collected_at: "2026-12-01T00:00:00Z" }],
+  };
+  const server = await serve(t, json(200, accounts), json(200, associations), json(200, { data: profile, meta: {} }));
+  const filings = await server.v1().getCompanyAnnualAccounts("780129987");
+  const amount: number | undefined = filings.data[0]?.pages[0]?.liasses[0]?.m1;
+  assert.deepEqual([filings, amount], [accounts, 10]);
+  const found = await server.v1().searchAssociations({ q: "judo" });
+  const title: string | undefined = found.data[0]?.titre;
+  assert.deepEqual([found, title], [associations, "JUDO"]);
+  const { data } = await server.v1().getCompany("780129987");
+  const score: number | undefined = data.enrichment?.egapro_score;
+  const source: string | undefined = data.provenance?.[0]?.source;
+  assert.deepEqual([data, score, source], [profile, 90, "insee"]);
+});
 
 test("v2 comptes, searchDocuments and association", async (t) => {
   const accounts = { "2024": [{ date_cloture: "2024-12-31", sections: [], ratios: { BFR: null } }] };

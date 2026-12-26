@@ -85,12 +85,18 @@ def _retry_delay(error: EntrepriseError, attempt: int, max_retries: int, route: 
 
 @contextmanager
 def _network_errors() -> Iterator[None]:
+    # An httpx error holds the request and its unmasked `api-key` header: neither cause nor context may keep it.
     try:
-        yield
-    except httpx.TimeoutException as error:
-        raise EntrepriseError("The API did not respond in time", code="timeout") from error
-    except httpx.RequestError as error:
-        raise EntrepriseError("Network request failed", code="network_error") from error
+        try:
+            yield
+        except httpx.TimeoutException:
+            raise EntrepriseError("The API did not respond in time", code="timeout") from None
+        except httpx.RequestError as error:
+            message = f"Network request failed ({type(error).__name__})"
+            raise EntrepriseError(message, code="network_error") from None
+    except EntrepriseError as failure:
+        failure.__context__ = None
+        raise
 
 
 def _parse_json(content: bytes, status: int) -> Any:
@@ -115,8 +121,9 @@ class _NdjsonDecoder:
 
 
 class SyncTransport:
-    def __init__(self, client: httpx.Client, max_retries: int) -> None:
+    def __init__(self, client: httpx.Client, api_key: str, max_retries: int) -> None:
         self.client = client
+        self._api_key = api_key
         self._max_retries = _checked_retries(max_retries)
 
     def content(self, route: Route[Any]) -> httpx.Response:
@@ -154,7 +161,7 @@ class SyncTransport:
                     response.read()
                 finally:
                     response.close()
-            error = error_from_response(response)
+            error = error_from_response(response, self._api_key)
             delay = _retry_delay(error, attempt, self._max_retries, route)
             if delay is None:
                 raise error
@@ -163,8 +170,9 @@ class SyncTransport:
 
 
 class AsyncTransport:
-    def __init__(self, client: httpx.AsyncClient, max_retries: int) -> None:
+    def __init__(self, client: httpx.AsyncClient, api_key: str, max_retries: int) -> None:
         self.client = client
+        self._api_key = api_key
         self._max_retries = _checked_retries(max_retries)
 
     async def content(self, route: Route[Any]) -> httpx.Response:
@@ -204,7 +212,7 @@ class AsyncTransport:
                     await response.aread()
                 finally:
                     await response.aclose()
-            error = error_from_response(response)
+            error = error_from_response(response, self._api_key)
             delay = _retry_delay(error, attempt, self._max_retries, route)
             if delay is None:
                 raise error

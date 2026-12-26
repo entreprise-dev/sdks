@@ -25,6 +25,7 @@ from .types import (
     PappersPublication,
     PappersPublicationsParams,
     PappersRecherche,
+    PappersRechercheParams,
     PappersSuggestions,
     PappersSuiviJetons,
 )
@@ -46,7 +47,7 @@ class PappersClient:
     ) -> None:
         headers = {"api-key": checked_key(api_key)}
         client = httpx.Client(base_url=base_url, headers=headers, timeout=checked_timeout(timeout), transport=transport)
-        self._transport = SyncTransport(client, max_retries)
+        self._transport = SyncTransport(client, api_key, max_retries)
 
     def __enter__(self) -> Self:
         return self
@@ -64,8 +65,8 @@ class PappersClient:
         )
         return self._transport.json(route)
 
-    def recherche(self, **params: Any) -> PappersRecherche:
-        """Takes the Pappers query parameters: `q`, `page`, `par_page`, `curseur`, `code_naf`..."""
+    def recherche(self, **params: Unpack[PappersRechercheParams]) -> PappersRecherche:
+        """Any filter that is not a known parameter is refused with a 400."""
         route: Route[PappersRecherche] = Route("/recherche", query=params, idempotent=False)
         return self._transport.json(route)
 
@@ -111,25 +112,29 @@ class PappersClient:
         route: Route[PappersSuiviJetons] = Route("/suivi-jetons")
         return self._transport.json(route)
 
-    def document_statuts(self, siren: str) -> bytes:
-        """Returns the PDF bytes."""
-        return self._pdf("/document/statuts", {"siren": siren})
+    def document_statuts(
+        self, siren: str | None = None, *, siret: str | None = None, annee: int | None = None
+    ) -> bytes:
+        """Returns the PDF bytes of the latest articles, or of those of the given year."""
+        return self._pdf("/document/statuts", {"siren": siren, "siret": siret, "annee": annee})
 
-    def document_comptes_annuels(self, siren: str, *, annee: int | None = None) -> bytes:
+    def document_comptes_annuels(
+        self, siren: str | None = None, *, siret: str | None = None, annee: int | None = None
+    ) -> bytes:
         """Returns the PDF bytes of the latest accounts, or of the given fiscal year."""
-        return self._pdf("/document/comptes-annuels", {"siren": siren, "annee": annee})
+        return self._pdf("/document/comptes-annuels", {"siren": siren, "siret": siret, "annee": annee})
 
     def document_telechargement(self, token: str) -> bytes:
         """Returns the PDF bytes of the filing whose `token` was listed by `entreprise`."""
         return self._pdf("/document/telechargement", {"token": token})
 
-    def extrait_pappers(self, siren: str) -> bytes:
+    def extrait_pappers(self, siren: str | None = None, *, siret: str | None = None) -> bytes:
         """Returns the PDF bytes of the Entreprise.dev company summary."""
-        return self._pdf("/document/extrait_pappers", {"siren": siren})
+        return self._pdf("/document/extrait_pappers", {"siren": siren, "siret": siret})
 
-    def extrait_inpi(self, siren: str) -> bytes:
+    def extrait_inpi(self, siren: str | None = None, *, siret: str | None = None) -> bytes:
         """Returns the PDF bytes of the same summary, which is not the official INPI extract."""
-        return self._pdf("/document/extrait_inpi", {"siren": siren})
+        return self._pdf("/document/extrait_inpi", {"siren": siren, "siret": siret})
 
     def avis_situation_insee(self, siren: str | None = None, *, siret: str | None = None) -> bytes:
         """Returns the PDF bytes for the head office of `siren`, or for the establishment `siret`."""
@@ -156,7 +161,7 @@ class AsyncPappersClient:
         client = httpx.AsyncClient(
             base_url=base_url, headers=headers, timeout=checked_timeout(timeout), transport=transport
         )
-        self._transport = AsyncTransport(client, max_retries)
+        self._transport = AsyncTransport(client, api_key, max_retries)
 
     async def __aenter__(self) -> Self:
         return self
@@ -176,8 +181,8 @@ class AsyncPappersClient:
         )
         return await self._transport.json(route)
 
-    async def recherche(self, **params: Any) -> PappersRecherche:
-        """Takes the Pappers query parameters: `q`, `page`, `par_page`, `curseur`, `code_naf`..."""
+    async def recherche(self, **params: Unpack[PappersRechercheParams]) -> PappersRecherche:
+        """Any filter that is not a known parameter is refused with a 400."""
         route: Route[PappersRecherche] = Route("/recherche", query=params, idempotent=False)
         return await self._transport.json(route)
 
@@ -227,25 +232,29 @@ class AsyncPappersClient:
         route: Route[PappersSuiviJetons] = Route("/suivi-jetons")
         return await self._transport.json(route)
 
-    async def document_statuts(self, siren: str) -> bytes:
-        """Returns the PDF bytes."""
-        return await self._pdf("/document/statuts", {"siren": siren})
+    async def document_statuts(
+        self, siren: str | None = None, *, siret: str | None = None, annee: int | None = None
+    ) -> bytes:
+        """Returns the PDF bytes of the latest articles, or of those of the given year."""
+        return await self._pdf("/document/statuts", {"siren": siren, "siret": siret, "annee": annee})
 
-    async def document_comptes_annuels(self, siren: str, *, annee: int | None = None) -> bytes:
+    async def document_comptes_annuels(
+        self, siren: str | None = None, *, siret: str | None = None, annee: int | None = None
+    ) -> bytes:
         """Returns the PDF bytes of the latest accounts, or of the given fiscal year."""
-        return await self._pdf("/document/comptes-annuels", {"siren": siren, "annee": annee})
+        return await self._pdf("/document/comptes-annuels", {"siren": siren, "siret": siret, "annee": annee})
 
     async def document_telechargement(self, token: str) -> bytes:
         """Returns the PDF bytes of the filing whose `token` was listed by `entreprise`."""
         return await self._pdf("/document/telechargement", {"token": token})
 
-    async def extrait_pappers(self, siren: str) -> bytes:
+    async def extrait_pappers(self, siren: str | None = None, *, siret: str | None = None) -> bytes:
         """Returns the PDF bytes of the Entreprise.dev company summary."""
-        return await self._pdf("/document/extrait_pappers", {"siren": siren})
+        return await self._pdf("/document/extrait_pappers", {"siren": siren, "siret": siret})
 
-    async def extrait_inpi(self, siren: str) -> bytes:
+    async def extrait_inpi(self, siren: str | None = None, *, siret: str | None = None) -> bytes:
         """Returns the PDF bytes of the same summary, which is not the official INPI extract."""
-        return await self._pdf("/document/extrait_inpi", {"siren": siren})
+        return await self._pdf("/document/extrait_inpi", {"siren": siren, "siret": siret})
 
     async def avis_situation_insee(self, siren: str | None = None, *, siret: str | None = None) -> bytes:
         """Returns the PDF bytes for the head office of `siren`, or for the establishment `siret`."""

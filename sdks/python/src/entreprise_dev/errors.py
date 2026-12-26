@@ -61,16 +61,21 @@ def _parse_body(response: httpx.Response) -> dict[str, Any]:
     return body if isinstance(body, dict) else {}
 
 
-def error_from_response(response: httpx.Response) -> EntrepriseError:
+def error_from_response(response: httpx.Response, api_key: str) -> EntrepriseError:
+    """A server or proxy may echo the key: it is masked in every field it controls."""
     body = _parse_body(response)
     # /v1 nests {error: {code, message, request_id}}; /v2 is flat {error, message, statusCode}.
     nested = body.get("error")
     source = nested if isinstance(nested, dict) else {**body, "code": nested}
     status = response.status_code
+
+    def text(value: Any) -> str | None:
+        return value.replace(api_key, "[redacted]") if isinstance(value, str) and value else None
+
     return _ERROR_BY_STATUS.get(status, EntrepriseError)(
-        source.get("message") or f"HTTP {status}",
-        code=source.get("code") or f"http_{status}",
+        text(source.get("message")) or f"HTTP {status}",
+        code=text(source.get("code")) or f"http_{status}",
         status=status,
-        request_id=source.get("request_id") or response.headers.get("x-request-id"),
+        request_id=text(source.get("request_id")) or text(response.headers.get("x-request-id")),
         retry_after=_parse_retry_after(response.headers.get("retry-after")),
     )

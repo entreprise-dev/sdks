@@ -74,7 +74,7 @@ Source: `https://github.com/entreprise-dev/sdks`. No SDK for the language: call 
 
 `PappersClient` exists in both SDKs for the bridge. `/v2` returns 404 on `api.entreprise.dev`; never send it there. `/v2` paths below are relative to `https://compat.entreprise.dev`.
 
-Core endpoints, paths and response schemas match. Filters we cannot apply, such as `region` or `capital_min`, return `400`: remove them or use a supported filter. Details: `https://entreprise.dev/docs/migration`, `https://entreprise.dev/migration.md`.
+Core endpoints, paths and response schemas match. Filters we cannot apply, such as `capital_min`, return `400`: remove them or use a supported filter. Details: `https://entreprise.dev/docs/migration`, `https://entreprise.dev/migration.md`.
 
 ## Endpoints
 
@@ -91,11 +91,12 @@ Lookups, searches and PDFs are charged on success only: an error costs 0.
 | `GET /v1/companies/{siren}/fiche.pdf`, `/avis-sirene.pdf` | `companies:read` | 1 |
 | `GET /v1/documents/download?token=` | `companies:read` | 1, then 0 for the same filing within 15 min |
 | `POST /v1/companies/batch` `{"sirens": [...]}` (1 to 100) | `companies:read` | 1 per company found |
-| `GET /v1/companies/{siren}/accounts` | see `/openapi.json` | see `/openapi.json` |
-| `GET /v1/associations/{rna}`, `GET /v1/associations/search` | see `/openapi.json` | see `/openapi.json` |
+| `GET /v1/companies/{siren}/accounts` | `companies:read` | 1 |
+| `GET /v1/associations/{rna}` | `companies:read` | 1 |
+| `GET /v1/associations/search?q=&departement=&active_only=true&page=1&per_page=20` | `search:read` | 1 per page |
 | `GET /v1/establishments/{siret}` | `companies:read` | 1 |
 | `GET` or `POST /v1/search` | `search:read` | 1 per page |
-| `GET` or `POST /v1/prospection/export` | `exports:read` | 1 per 100 rows started, plus the monthly row quota |
+| `GET` or `POST /v1/prospection/export` | `exports:read` | 1 per 100 rows delivered, plus the monthly row quota |
 | `GET /v1/account/usage` | any key | 0 |
 | `GET`, `POST /v1/webhooks`, `DELETE /v1/webhooks/{id}` | any key, `POST` on a paid plan | 0 |
 | `GET`, `POST /v1/watches`, `DELETE /v1/watches/{siren}` | any key, by email only on Free (max 3) | 0 |
@@ -116,7 +117,7 @@ BODACC history is complete and newest first. `limit` is 500 at most; while `meta
 
 Search filters: `q` (optional), `search_mode` (`exact|prefix|typo|auto`), `naf` (NAF rev. 2 or NAF 2025 code or prefix: `62.01Z`, `62`), `naf25` (NAF 2025 only), `departments`, `postal_codes`, `communes`, `employee_bands` (INSEE codes: `11` = 10 to 19 employees), `legal_categories` (`5710` = SAS), `status` (`A|C`), `legal_entities_only`, `creation_year_min`, `creation_year_max`, `ess`, `mission`, `employer`, `hq_employer`, `facets`, `include_cards`, `page`, `per_page` (max 100), `cursor`. Exports also take `format` (`ndjson|csv|outreach_jsonl`) and `max_rows`. Lists are comma-separated in a query string, arrays in JSON. An unknown filter returns 400.
 
-The `accounts` and `associations` routes have no SDK method yet: use the MCP tools or plain HTTP. Read their parameters in `https://api.entreprise.dev/openapi.json`, do not guess them. A confidential filing is listed without its figures.
+`accounts` lists a confidential filing without its figures. `/v1/associations/{rna}` takes an RNA number (`W` and 9 characters), not a SIREN: for a SIREN, use `/v2/association?siren=`. Association search needs `q`, and `page` and `per_page` are 100 at most. `meta.source` is `unavailable` when the register is not loaded. SDKs: `getCompanyAnnualAccounts` / `get_company_annual_accounts`, `getAssociation` / `get_association`, `searchAssociations` / `search_associations`.
 
 ## Local enrichment sources
 
@@ -147,13 +148,13 @@ A watch follows one company; an alert follows every company matching its filters
   "naf_prefixes": ["56.10A"],
   "departements": ["75"],
   "channel_type": "email",
-  "email_to": "alerts@example.com"
+  "email_to": "ENTREPRISE_ACCOUNT_EMAIL"
 }
 ```
 
 - `event_types`: `creation`, `procedure_collective`, `cession_fonds`, `director_changed`, `status_changed`, `capital_changed`, `depot_comptes`, `registry_changed`.
 - Filters are cumulative: `naf_prefixes` (max 20), `departements` (max 30), `capital_min_euros`. Without any, `"wildcard": true` is required.
-- `channel_type`: `webhook` with `webhook_id` only (event `alert.matched`), or `email` with `email_to` only. `frequency`: `realtime` (webhook default) or `daily` (email default).
+- `channel_type`: `webhook` with `webhook_id` only (event `alert.matched`), or `email` with `email_to` only, which must be the email address of the account (`ENTREPRISE_ACCOUNT_EMAIL` above is a placeholder). `frequency`: `realtime` (webhook default) or `daily` (email default).
 - `alert.matched` data also describes the BODACC notice: `notice_status` (`published`, `corrected`, `cancelled`), `notice_id`, `related_notice_id` (the notice corrected or cancelled), `notice_url`, `notice_date`, `tribunal`, `notice_excerpt`, `modification_topics`, `deposit`. Absent when unknown.
 - Watch webhook `event_types`: `company.ceased`, `company.collective_procedure`, `company.business_sale`, `company.accounts_deposited`, `company.registry_changed`, `company.notice_corrected`, `company.notice_cancelled`, `company.director_changed`, `company.financials_filed`, `company.document_filed`, `company.capital_changed`, or `*` (default). BODACC events carry `notice_ids` and `notices`; `company.registry_changed` adds `changes` and `modification_topics`. An unknown name is accepted but never fires.
 
@@ -162,7 +163,7 @@ A watch follows one company; an alert follows every company matching its filters
 | Alerts | `list_alerts`, `create_alert`, `delete_alert`, `list_alert_deliveries` | `entreprise alerts list\|create\|delete\|deliveries` |
 | Watches | `list_watches`, `watch_company`, `watch_companies_bulk`, `unwatch_company` | `entreprise watches list\|add\|bulk\|remove` |
 
-The CLI reads `ENTREPRISE_API_KEY`: `entreprise alerts create --name "Paris" --event creation --dept 75 --email alerts@example.com`. SDKs: `createAlert` / `create_alert`, `watchCompaniesBulk` / `watch_companies_bulk`.
+The CLI reads `ENTREPRISE_API_KEY`: `entreprise alerts create --name "Paris" --event creation --dept 75 --email "$ENTREPRISE_ACCOUNT_EMAIL"`. SDKs: `createAlert` / `create_alert`, `watchCompaniesBulk` / `watch_companies_bulk`.
 
 ## Plans and limits
 
@@ -202,4 +203,4 @@ No overage billing: an exhausted quota answers 429 until the 1st of next month (
 | 500 `internal_error` | Failure on our side | Report it with `request_id` |
 | 502 `upstream_error`, 503 `service_unavailable` | Official source down or not configured | Retry with backoff, then report |
 
-The SDKs already retry 429: do not add a second retry loop. Free lists, deletions and usage are also retried on 502, 503 and 504. Calls that can cost a credit and creations are not, since a gateway error may hide a charge or a write that succeeded.
+The SDKs already retry 429: do not add a second retry loop. Free lists and usage are also retried on 502, 503 and 504. Calls that can cost a credit, creations and deletions are not, since a gateway error may hide a charge or a write that succeeded.

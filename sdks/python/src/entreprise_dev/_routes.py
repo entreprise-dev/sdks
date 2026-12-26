@@ -7,7 +7,10 @@ from ._transport import Route
 from .types import (
     AccountUsage,
     AlertDelivery,
+    AnnualAccountsResponse,
     ApiResponse,
+    Association,
+    AssociationsResponse,
     BodaccListParams,
     BodaccNotice,
     BulkWatchResult,
@@ -44,6 +47,13 @@ def _digits(value: str, length: int, label: str) -> str:
     if not re.fullmatch(rf"[0-9]{{{length}}}", value):
         raise ValueError(f"{label} must be exactly {length} digits")
     return value
+
+
+def _rna_number(value: str) -> str:
+    rna = value.strip().upper()
+    if not re.fullmatch(r"W[0-9A-Z]{2}[0-9]{7}", rna):
+        raise ValueError("id must be an RNA number, such as W751234567: for a SIREN, use PappersClient.association")
+    return rna
 
 
 def _company_path(siren: str, section: str = "") -> str:
@@ -91,6 +101,21 @@ def directors(siren: str) -> Route[ApiResponse[list[Director]]]:
 
 def financials(siren: str) -> Route[ApiResponse[list[FinancialAccount]]]:
     return Route(_company_path(siren, "/financials"), idempotent=False)
+
+
+def annual_accounts(siren: str) -> Route[AnnualAccountsResponse]:
+    return Route(_company_path(siren, "/accounts"), idempotent=False)
+
+
+def association(rna: str) -> Route[ApiResponse[Association]]:
+    return Route(f"/associations/{_rna_number(rna)}", idempotent=False)
+
+
+def search_associations(
+    q: str, departement: str | None, active_only: bool, page: int, per_page: int
+) -> Route[AssociationsResponse]:
+    query = {"q": q, "departement": departement, "active_only": active_only, "page": page, "per_page": per_page}
+    return Route("/associations/search", query=query, idempotent=False)
 
 
 def bodacc(siren: str, params: BodaccListParams) -> Route[ApiResponse[list[BodaccNotice]]]:
@@ -165,7 +190,7 @@ def create_webhook(url: str, event_types: Sequence[WebhookEvent] | None) -> Rout
 
 
 def delete_webhook(webhook_id: str) -> Route[ApiResponse[Deleted]]:
-    return Route(f"/webhooks/{quote(webhook_id, safe='')}", method="DELETE")
+    return Route(f"/webhooks/{quote(webhook_id, safe='')}", method="DELETE", idempotent=False)
 
 
 def watches() -> Route[ApiResponse[list[Watch]]]:
@@ -190,7 +215,7 @@ def watch_companies_bulk(
 
 
 def delete_watch(siren: str) -> Route[ApiResponse[Deleted]]:
-    return Route(f"/watches/{_digits(siren, 9, 'siren')}", method="DELETE")
+    return Route(f"/watches/{_digits(siren, 9, 'siren')}", method="DELETE", idempotent=False)
 
 
 def alerts() -> Route[ApiResponse[list[SavedAlert]]]:
@@ -202,7 +227,7 @@ def create_alert(params: CreateAlertParams) -> Route[ApiResponse[SavedAlert]]:
 
 
 def delete_alert(alert_id: str) -> Route[ApiResponse[Deleted]]:
-    return Route(f"/alerts/{quote(alert_id, safe='')}", method="DELETE")
+    return Route(f"/alerts/{quote(alert_id, safe='')}", method="DELETE", idempotent=False)
 
 
 def alert_deliveries(alert_id: str) -> Route[ApiResponse[list[AlertDelivery]]]:

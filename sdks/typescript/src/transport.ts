@@ -107,6 +107,7 @@ function checkedRetries(maxRetries: number): number {
 }
 
 export class Transport {
+  readonly #apiKey: string;
   readonly #baseUrl: string;
   readonly #headers: Record<string, string>;
   readonly #timeoutMs: number;
@@ -114,7 +115,8 @@ export class Transport {
 
   constructor(options: ClientOptions, defaultBaseUrl: string, authHeaders: (apiKey: string) => Record<string, string>) {
     this.#baseUrl = (options.baseUrl ?? defaultBaseUrl).replace(/\/+$/, "");
-    this.#headers = authHeaders(checkedKey(options.apiKey));
+    this.#apiKey = checkedKey(options.apiKey);
+    this.#headers = authHeaders(this.#apiKey);
     this.#timeoutMs = checkedTimeout(options.timeoutMs === undefined ? 30_000 : options.timeoutMs);
     this.#maxRetries = checkedRetries(options.maxRetries === undefined ? 2 : options.maxRetries);
   }
@@ -168,7 +170,7 @@ export class Transport {
       const response = await deadline.run(() => fetch(url, { ...init, signal: deadline.signal }));
       if (response.ok) return { response, deadline };
       const text = await deadline.run(() => response.text()).catch(() => "");
-      const error = errorFromResponse(response, text);
+      const error = errorFromResponse(response, text, this.#apiKey);
       const delay = attempt < this.#maxRetries ? retryDelayMs(error, attempt, request) : undefined;
       if (delay === undefined) throw error;
       await new Promise((resolve) => setTimeout(resolve, delay));

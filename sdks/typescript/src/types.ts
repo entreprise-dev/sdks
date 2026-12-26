@@ -324,6 +324,102 @@ export interface BodaccNotice {
   annule_par?: string;
 }
 
+/** One line of a tax form. The meaning of `m1` to `m4` depends on the page and the code. */
+export interface LiasseLine {
+  code: string;
+  m1?: number;
+  m2?: number;
+  m3?: number;
+  m4?: number;
+}
+
+export interface AccountPage {
+  numero: number;
+  liasses: LiasseLine[];
+}
+
+/** A confidential filing has no page, and none of the optional fields. */
+export interface AnnualAccountFiling {
+  id: string;
+  date_cloture: string | null;
+  date_depot: string | null;
+  type_bilan: string | null;
+  confidentiality: string | null;
+  is_confidential: boolean;
+  pages: AccountPage[];
+  num_chrono?: string;
+  code_greffe?: string;
+  code_devise?: string;
+  /** In months. */
+  duree_exercice?: number;
+  updated_at?: string;
+}
+
+/** `unavailable`: the register is not loaded, so an empty list proves nothing. */
+export interface AnnualAccountsMeta extends ResponseMeta {
+  source: "inpi_rne_local" | "unavailable";
+  count: number;
+}
+
+export interface AnnualAccountsResponse {
+  data: AnnualAccountFiling[];
+  meta: AnnualAccountsMeta;
+}
+
+/** One association of the RNA register. */
+export interface Association {
+  rna_id: string;
+  id_ex?: string;
+  siret?: string;
+  siren?: string;
+  rup_mi?: string;
+  date_creat?: string;
+  date_decla?: string;
+  date_publi?: string;
+  date_disso?: string;
+  nature?: string;
+  groupement?: string;
+  titre?: string;
+  titre_court?: string;
+  objet?: string;
+  objet_social1?: string;
+  objet_social2?: string;
+  code_insee?: string;
+  code_postal?: string;
+  commune?: string;
+  departement?: string;
+  siteweb?: string;
+  /** `A` active, `D` dissolved. */
+  position?: string;
+  maj_time?: string;
+}
+
+export interface AssociationSearchParams {
+  /** Name or purpose, 200 characters at most. */
+  q: string;
+  departement?: string;
+  /** Default true. */
+  active_only?: boolean;
+  /** From 1 to 100. */
+  page?: number;
+  /** Default 20, maximum 100. */
+  per_page?: number;
+}
+
+/** `unavailable`: the register is not loaded, so an empty list proves nothing. */
+export interface AssociationsMeta extends ResponseMeta {
+  source: "rna_local" | "unavailable";
+  /** Rows of this page. */
+  count: number;
+  page: number;
+  per_page: number;
+}
+
+export interface AssociationsResponse {
+  data: Association[];
+  meta: AssociationsMeta;
+}
+
 /** Collective agreement. */
 export interface ConventionCollective {
   idcc: string;
@@ -346,6 +442,25 @@ export interface CompanyDocument {
 export interface DownloadableDocument extends CompanyDocument {
   /** Null when the PDF is not public. */
   download_token: string | null;
+}
+
+export interface IdccEntry {
+  code: string;
+  label?: string;
+}
+
+/** Open-data labels and identifiers. A flag is false when the source lists the company without a current certification. */
+export interface CompanyEnrichment {
+  tva_verified?: string;
+  lei?: string;
+  lei_status?: string;
+  idcc?: IdccEntry[];
+  est_rge?: boolean;
+  est_qualiopi?: boolean;
+  est_bio?: boolean;
+  est_epv?: boolean;
+  egapro_score?: number;
+  egapro_year?: number;
 }
 
 export type CompanyProfile = { siren: string; [field: string]: unknown } & Nullable<{
@@ -376,16 +491,43 @@ export type CompanyProfile = { siren: string; [field: string]: unknown } & Nulla
   statut_rcs: string;
   numero_tva_intracommunautaire: string;
   siege: Establishment;
-  etablissements: Establishment[];
-  etablissements_count: number;
-  etablissements_truncated: boolean;
-  dirigeants: Director[];
-  finances: FinancialAccount[];
-  procedures_collectives: BodaccNotice[];
-  conventions_collectives: ConventionCollective[];
-  documents: CompanyDocument[];
-  source_freshness: FreshnessInfo;
-}>;
+  nom_personne_physique: string;
+  prenom_usuel: string;
+  sexe: string;
+  domaine_activite: string;
+  naf_nomenclature: string;
+  forme_exercice: string;
+  annee_effectif: number;
+  date_cloture_exercice: string;
+  associe_unique: boolean;
+  code_greffe: string;
+  statut_rne: string;
+  duree_personne_morale: number;
+  date_immatriculation_rne: string;
+  date_immatriculation_rcs: string;
+  date_debut_activite: string;
+  derniere_mise_a_jour_rne: string;
+  derniere_mise_a_jour_sirene: string;
+  qualite_artisan: boolean;
+}> &
+  Partial<{
+    etablissements: Establishment[];
+    etablissements_count: number;
+    etablissements_truncated: boolean;
+    dirigeants: Director[];
+    finances: FinancialAccount[];
+    procedures_collectives: BodaccNotice[];
+    conventions_collectives: ConventionCollective[];
+    documents: CompanyDocument[];
+    source_freshness: FreshnessInfo;
+    activites_rne: string[];
+    formes_exercice: string[];
+    /** Absent, not null, when the source does not list the company. */
+    est_rge: boolean;
+    est_organisme_formation: boolean;
+    enrichment: CompanyEnrichment;
+    provenance: ProvenanceClaim[];
+  }>;
 
 export interface HealthSignals {
   status: "active" | "distressed" | "ceased" | "unknown";
@@ -652,8 +794,11 @@ export type PappersEntrepriseParams = ({ siren: string; siret?: string } | { sir
 
 type PappersParam = string | number | boolean | undefined;
 
+/** List filters are comma-separated. A filter that is not listed here is refused with a 400. */
 export interface PappersRechercheParams {
   q?: string;
+  /** Default `standard`. */
+  precision?: "standard" | "exacte" | "approximative";
   page?: number;
   par_page?: number;
   /** Start with `*`, then pass the previous `curseurSuivant`. */
@@ -664,6 +809,20 @@ export interface PappersRechercheParams {
   departement?: string;
   /** Comma-separated INSEE region codes. */
   region?: string;
+  code_commune?: string;
+  categorie_juridique?: string;
+  /** INSEE workforce codes, such as `11,12`. */
+  tranche_effectif?: string;
+  tranche_effectif_min?: string;
+  tranche_effectif_max?: string;
+  /** A first of January, such as `01-01-2020`. */
+  date_creation_min?: string;
+  /** A 31 December, such as `31-12-2024`. */
+  date_creation_max?: string;
+  entreprise_cessee?: PappersBoolean;
+  entreprise_employeuse?: PappersBoolean;
+  economie_sociale_solidaire?: PappersBoolean;
+  societe_a_mission?: PappersBoolean;
   [param: string]: PappersParam;
 }
 

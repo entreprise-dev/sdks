@@ -2,7 +2,11 @@ import { Transport, type ClientOptions } from "./transport.ts";
 import type {
   AccountUsage,
   AlertDelivery,
+  AnnualAccountsResponse,
   ApiResponse,
+  Association,
+  AssociationSearchParams,
+  AssociationsResponse,
   BodaccListOptions,
   BodaccNotice,
   BulkWatchParams,
@@ -43,6 +47,14 @@ import type {
 function digits(value: string, length: number, label: string): string {
   if (!new RegExp(`^\\d{${length}}$`).test(value)) throw new TypeError(`${label} must be exactly ${length} digits`);
   return value;
+}
+
+function rnaNumber(value: string): string {
+  const rna = value.trim().toUpperCase();
+  if (!/^W[0-9A-Z]{2}\d{7}$/.test(rna)) {
+    throw new TypeError("id must be an RNA number, such as W751234567: for a SIREN, use PappersClient.association");
+  }
+  return rna;
 }
 
 const companyPath = (siren: string, section = "") => `/companies/${digits(siren, 9, "siren")}${section}`;
@@ -100,6 +112,21 @@ export class EntrepriseClient {
 
   async getFinancials(siren: string): Promise<ApiResponse<FinancialAccount[]>> {
     return this.#transport.json({ path: companyPath(siren, "/financials"), idempotent: false });
+  }
+
+  /** Accounts filed with the INPI, line by line. A confidential filing is listed without its figures. */
+  async getCompanyAnnualAccounts(siren: string): Promise<AnnualAccountsResponse> {
+    return this.#transport.json({ path: companyPath(siren, "/accounts"), idempotent: false });
+  }
+
+  /** Takes an RNA number: `W`, a 2-character department code and 7 digits. */
+  async getAssociation(id: string): Promise<ApiResponse<Association>> {
+    return this.#transport.json({ path: `/associations/${rnaNumber(id)}`, idempotent: false });
+  }
+
+  /** Associations by name or purpose. */
+  async searchAssociations(params: AssociationSearchParams): Promise<AssociationsResponse> {
+    return this.#transport.json({ path: "/associations/search", query: params, idempotent: false });
   }
 
   /** Newest first. Pass `meta.next_cursor` as `cursor` to read the full history. */
@@ -175,7 +202,7 @@ export class EntrepriseClient {
   }
 
   async deleteWebhook(id: string): Promise<ApiResponse<Deleted>> {
-    return this.#transport.json({ path: `/webhooks/${encodeURIComponent(id)}`, method: "DELETE" });
+    return this.#transport.json({ path: `/webhooks/${encodeURIComponent(id)}`, method: "DELETE", idempotent: false });
   }
 
   async listWatches(): Promise<ApiResponse<Watch[]>> {
@@ -189,7 +216,7 @@ export class EntrepriseClient {
   }
 
   async deleteWatch(siren: string): Promise<ApiResponse<Deleted>> {
-    return this.#transport.json({ path: `/watches/${digits(siren, 9, "siren")}`, method: "DELETE" });
+    return this.#transport.json({ path: `/watches/${digits(siren, 9, "siren")}`, method: "DELETE", idempotent: false });
   }
 
   /** Watches 1 to 100 companies at once. */
@@ -207,7 +234,7 @@ export class EntrepriseClient {
   }
 
   async deleteAlert(id: string): Promise<ApiResponse<Deleted>> {
-    return this.#transport.json({ path: `/alerts/${encodeURIComponent(id)}`, method: "DELETE" });
+    return this.#transport.json({ path: `/alerts/${encodeURIComponent(id)}`, method: "DELETE", idempotent: false });
   }
 
   /** The latest 50 matches of an alert, with their delivery status. */

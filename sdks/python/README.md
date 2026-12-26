@@ -27,7 +27,7 @@ from entreprise_dev import EntrepriseClient
 client = EntrepriseClient(os.environ["ENTREPRISE_API_KEY"])
 
 company = client.get_company("780129987")["data"]
-print(company["denomination"])  # RENAULT SAS
+print(company.get("denomination"))  # RENAULT SAS
 ```
 
 ```bash
@@ -102,7 +102,7 @@ companies = client.batch_companies(["780129987", "552081317"])["data"]
 Filters work with or without `q`. Follow `next_cursor` for the next page.
 
 ```python
-from entreprise_dev.types import ProspectionFilters
+from entreprise_dev import ProspectionFilters
 
 filters: ProspectionFilters = {"naf": ["62.01Z"], "departments": ["75", "92"], "creation_year_min": 2020}
 
@@ -159,27 +159,22 @@ print(won["total"], [contract.get("objet") for contract in won["items"]])
 
 ### Annual accounts and associations
 
-These routes have no SDK method yet: call them over HTTP with the same key.
-
 ```python
-import httpx
+filings = client.get_company_annual_accounts("780129987")["data"]
+for filing in filings:
+    print(filing["date_cloture"], len(filing["pages"]))
 
-response = httpx.get(
-    "https://api.entreprise.dev/v1/companies/780129987/accounts",
-    headers={"Authorization": f"Bearer {os.environ['ENTREPRISE_API_KEY']}"},
-    timeout=30,
-)
-response.raise_for_status()
-filings = response.json()["data"]
+associations = client.search_associations("escalade", departement="75")["data"]
+association = client.get_association("W751234567")["data"]
 ```
 
-| Endpoint | Returns |
+| Method | Returns |
 | --- | --- |
-| `GET /v1/companies/{siren}/accounts` | Annual accounts filed with the INPI, line by line. A confidential filing is listed without its figures |
-| `GET /v1/associations/{rna}` | One association from the RNA register, by RNA number (`W` and 9 characters) |
-| `GET /v1/associations/search` | Associations by name or purpose |
+| `get_company_annual_accounts(siren)` | Annual accounts filed with the INPI, line by line. A confidential filing is listed without its figures |
+| `get_association(id)` | One association of the RNA register, by RNA number (`W` and 9 characters) |
+| `search_associations(q, departement=None, active_only=True, page=1, per_page=20)` | Active associations by name or purpose, unless `active_only` is false |
 
-Parameters, response schemas and credits are in the [OpenAPI document](https://api.entreprise.dev/openapi.json).
+Each call costs 1 credit. For the association of a SIREN, use `PappersClient.association`. As with the open datasets, `meta.source` is `unavailable` when the register is not loaded.
 
 ### Webhooks
 
@@ -215,15 +210,17 @@ alert = client.create_alert(
     naf_prefixes=["56.10A"],
     departements=["75"],
     channel_type="email",  # or "webhook" with webhook_id
-    email_to="alerts@example.com",
+    email_to=os.environ["ENTREPRISE_ACCOUNT_EMAIL"],
 )["data"]
 deliveries = client.list_alert_deliveries(alert["id"])["data"]
 ```
 
+`email_to` must be the email address of your account.
+
 Watch up to 100 known companies in one call:
 
 ```python
-result = client.watch_companies_bulk(["780129987", "552081317"], email_to="alerts@example.com")["data"]
+result = client.watch_companies_bulk(["780129987", "552081317"], email_to=os.environ["ENTREPRISE_ACCOUNT_EMAIL"])["data"]
 print(result["added"], result["skipped"], result["invalid"])
 ```
 
@@ -272,13 +269,13 @@ EntrepriseClient(os.environ["ENTREPRISE_API_KEY"], timeout=10, max_retries=4)
 
 - `429` is retried twice by default, with jittered exponential backoff on top of `Retry-After`.
 - A `Retry-After` above 30 seconds is raised at once: the monthly quota is used up.
-- Every call that can cost a credit, and every creation, is sent again only on `429`. A `502`, `503` or `504` is raised at once, so the SDK never causes a duplicate charge or write. Free lists, deletions and `account_usage` are also retried on those three.
+- Every call that can cost a credit, every creation and every deletion is sent again only on `429`. A `502`, `503` or `504` is raised at once, so the SDK never causes a duplicate charge or write. Free lists and `account_usage` are also retried on those three.
 - `timeout` (30 seconds by default) applies to each network operation, so a long export is fine while data keeps coming.
 - Timeouts, network failures and interrupted exports raise. They are not retried.
 
 ## Types
 
-Responses are plain dictionaries described by `TypedDict` classes in `entreprise_dev.types`.
+Responses are plain dictionaries described by `TypedDict` classes, all importable from `entreprise_dev`. Read optional keys with `.get()`.
 
 ## Contributing
 

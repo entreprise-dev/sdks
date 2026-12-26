@@ -15,7 +15,10 @@ from ._transport import (
 from .types import (
     AccountUsage,
     AlertDelivery,
+    AnnualAccountsResponse,
     ApiResponse,
+    Association,
+    AssociationsResponse,
     BodaccListParams,
     BodaccNotice,
     BulkWatchResult,
@@ -64,7 +67,7 @@ class EntrepriseClient:
     ) -> None:
         headers = {"authorization": f"Bearer {checked_key(api_key)}"}
         client = httpx.Client(base_url=base_url, headers=headers, timeout=checked_timeout(timeout), transport=transport)
-        self._transport = SyncTransport(client, max_retries)
+        self._transport = SyncTransport(client, api_key, max_retries)
 
     def __enter__(self) -> Self:
         return self
@@ -101,6 +104,20 @@ class EntrepriseClient:
 
     def get_financials(self, siren: str) -> ApiResponse[list[FinancialAccount]]:
         return self._transport.json(_routes.financials(siren))
+
+    def get_company_annual_accounts(self, siren: str) -> AnnualAccountsResponse:
+        """Accounts filed with the INPI, line by line. A confidential filing is listed without its figures."""
+        return self._transport.json(_routes.annual_accounts(siren))
+
+    def get_association(self, id: str) -> ApiResponse[Association]:
+        """Takes an RNA number: `W`, a 2-character department code and 7 digits."""
+        return self._transport.json(_routes.association(id))
+
+    def search_associations(
+        self, q: str, *, departement: str | None = None, active_only: bool = True, page: int = 1, per_page: int = 20
+    ) -> AssociationsResponse:
+        """Associations by name or purpose; `page` and `per_page` are at most 100."""
+        return self._transport.json(_routes.search_associations(q, departement, active_only, page, per_page))
 
     def get_bodacc(self, siren: str, **params: Unpack[BodaccListParams]) -> ApiResponse[list[BodaccNotice]]:
         """Newest first. Pass `meta.next_cursor` as `cursor` to read the full history."""
@@ -217,7 +234,7 @@ class AsyncEntrepriseClient:
         client = httpx.AsyncClient(
             base_url=base_url, headers=headers, timeout=checked_timeout(timeout), transport=transport
         )
-        self._transport = AsyncTransport(client, max_retries)
+        self._transport = AsyncTransport(client, api_key, max_retries)
 
     async def __aenter__(self) -> Self:
         return self
@@ -254,6 +271,20 @@ class AsyncEntrepriseClient:
 
     async def get_financials(self, siren: str) -> ApiResponse[list[FinancialAccount]]:
         return await self._transport.json(_routes.financials(siren))
+
+    async def get_company_annual_accounts(self, siren: str) -> AnnualAccountsResponse:
+        """Accounts filed with the INPI, line by line. A confidential filing is listed without its figures."""
+        return await self._transport.json(_routes.annual_accounts(siren))
+
+    async def get_association(self, id: str) -> ApiResponse[Association]:
+        """Takes an RNA number: `W`, a 2-character department code and 7 digits."""
+        return await self._transport.json(_routes.association(id))
+
+    async def search_associations(
+        self, q: str, *, departement: str | None = None, active_only: bool = True, page: int = 1, per_page: int = 20
+    ) -> AssociationsResponse:
+        """Associations by name or purpose; `page` and `per_page` are at most 100."""
+        return await self._transport.json(_routes.search_associations(q, departement, active_only, page, per_page))
 
     async def get_bodacc(self, siren: str, **params: Unpack[BodaccListParams]) -> ApiResponse[list[BodaccNotice]]:
         """Newest first. Pass `meta.next_cursor` as `cursor` to read the full history."""

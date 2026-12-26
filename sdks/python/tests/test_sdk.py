@@ -11,6 +11,7 @@ import httpx
 import pytest
 from typing_extensions import assert_type, get_type_hints
 
+import entreprise_dev
 from entreprise_dev import (
     AsyncEntrepriseClient,
     AsyncPappersClient,
@@ -33,6 +34,7 @@ from entreprise_dev import (
     NotFoundError,
     PappersClient,
     RateLimitError,
+    types,
 )
 from entreprise_dev.types import (
     AdministrativeDecision,
@@ -67,7 +69,7 @@ ALERT = {
     "event_types": ["procedure_collective"],
     "departements": ["75"],
     "channel_type": "email",
-    "email_to": "a@b.fr",
+    "email_to": "user@example.test",
 }
 OK = {"data": {}, "meta": {}}
 
@@ -205,6 +207,22 @@ def sleeps(monkeypatch):
         ("batch_companies", [[SIREN]], {}, "POST /v1/companies/batch", {"sirens": [SIREN]}),
         ("get_directors", [SIREN], {}, f"GET /v1/companies/{SIREN}/directors", None),
         ("get_financials", [SIREN], {}, f"GET /v1/companies/{SIREN}/financials", None),
+        ("get_company_annual_accounts", [SIREN], {}, f"GET /v1/companies/{SIREN}/accounts", None),
+        ("get_association", [" w2a1234567 "], {}, "GET /v1/associations/W2A1234567", None),
+        (
+            "search_associations",
+            ["a&b"],
+            {},
+            "GET /v1/associations/search?q=a%26b&active_only=true&page=1&per_page=20",
+            None,
+        ),
+        (
+            "search_associations",
+            ["judo"],
+            {"departement": "75", "active_only": False, "page": 2, "per_page": 50},
+            "GET /v1/associations/search?q=judo&departement=75&active_only=false&page=2&per_page=50",
+            None,
+        ),
         ("get_bodacc", [SIREN], {}, f"GET /v1/companies/{SIREN}/bodacc", None),
         (
             "get_bodacc",
@@ -258,16 +276,16 @@ def sleeps(monkeypatch):
         (
             "create_watch",
             [SIREN],
-            {"email_to": "a@b.fr"},
+            {"email_to": "user@example.test"},
             "POST /v1/watches",
-            {"siren": SIREN, "email_to": "a@b.fr"},
+            {"siren": SIREN, "email_to": "user@example.test"},
         ),
         (
             "watch_companies_bulk",
             [[SIREN]],
-            {"webhook_id": "1", "email_to": "a@b.fr"},
+            {"webhook_id": "1", "email_to": "user@example.test"},
             "POST /v1/watches/bulk",
-            {"sirens": [SIREN], "webhook_id": "1", "email_to": "a@b.fr"},
+            {"sirens": [SIREN], "webhook_id": "1", "email_to": "user@example.test"},
         ),
         ("list_alerts", [], {}, "GET /v1/alerts", None),
         ("create_alert", [], ALERT, "POST /v1/alerts", ALERT),
@@ -304,6 +322,11 @@ def test_v1_routes(call, method, args, kwargs, expected, body):
         ("delete_watch", "1"),
         ("watch_companies_bulk", [SIREN, "1"]),
         ("get_company_signals", "1"),
+        ("get_company_annual_accounts", "1"),
+        ("get_association", SIREN),
+        ("get_association", "W12345678"),
+        ("get_association", "W75123456X"),
+        ("get_association", "../webhooks"),
         ("get_court_decisions", "1"),
         ("get_properties", "1"),
         ("get_contracts", "1"),
@@ -370,7 +393,7 @@ def test_long_retry_after_is_raised_immediately(call, as_date):
     assert len(server.requests) == 1
 
 
-unsafe_posts = pytest.mark.parametrize(
+unsafe_calls = pytest.mark.parametrize(
     ("method", "args", "kwargs"),
     [
         ("get_company", [SIREN], {}),
@@ -380,13 +403,19 @@ unsafe_posts = pytest.mark.parametrize(
         ("create_watch", [SIREN], {}),
         ("watch_companies_bulk", [[SIREN]], {}),
         ("create_alert", [], ALERT),
+        ("delete_webhook", ["1"], {}),
+        ("delete_watch", [SIREN], {}),
+        ("delete_alert", ["1"], {}),
+        ("get_company_annual_accounts", [SIREN], {}),
+        ("get_association", ["W751234567"], {}),
+        ("search_associations", ["judo"], {}),
     ],
 )
 
 
-@unsafe_posts
+@unsafe_calls
 @pytest.mark.parametrize("status", [502, 503, 504])
-def test_unsafe_posts_are_not_replayed_on_gateway_errors(call, status, method, args, kwargs):
+def test_unsafe_calls_are_not_replayed_on_gateway_errors(call, status, method, args, kwargs):
     server = Server(v1_error(status, "unavailable"), reply())
     with pytest.raises(EntrepriseError) as caught:
         call(server, method, *args, **kwargs)
@@ -394,8 +423,8 @@ def test_unsafe_posts_are_not_replayed_on_gateway_errors(call, status, method, a
     assert len(server.requests) == 1
 
 
-@unsafe_posts
-def test_unsafe_posts_are_replayed_on_429_which_is_refused_before_any_write_or_charge(call, method, args, kwargs):
+@unsafe_calls
+def test_unsafe_calls_are_replayed_on_429_which_is_refused_before_any_write_or_charge(call, method, args, kwargs):
     server = Server(v1_error(429, "rate_limit_exceeded", retry_after="0"), reply())
     assert call(server, method, *args, **kwargs) == OK
     assert len(server.requests) == 2
@@ -445,6 +474,46 @@ def test_api_key_never_appears_in_repr_or_errors(failure):
             client.account_usage()
         assert api_key not in repr(client) + repr(caught.value) + repr(vars(caught.value))
     assert api_key not in "".join(traceback.format_exception(caught.value))
+
+
+def test_reflected_key_is_masked_in_every_error_field(call, call_v2):
+    text, masked = "key ent_test and ent_test", "key [redacted] and [redacted]"
+    for run, method, body, headers in [
+        (call, "account_usage", {"error": {"code": text, "message": text, "request_id": text}}, {}),
+        (call_v2, "suivi_jetons", {"statusCode": 401, "error": text, "message": text}, {"x_request_id": text}),
+    ]:
+        with pytest.raises(AuthenticationError) as caught:
+            run(Server(reply(401, body, **headers)), method)
+        error = caught.value
+        assert (str(error), error.code, error.request_id) == (masked, masked, masked)
+
+
+def test_error_fields_that_are_not_text_are_ignored(call):
+    body = {"error": {"code": ["ent_test"], "message": {"key": "ent_test"}, "request_id": ["ent_test"]}}
+    with pytest.raises(EntrepriseError) as caught:
+        call(Server(reply(500, body)), "account_usage")
+    assert (str(caught.value), caught.value.code, caught.value.request_id) == ("HTTP 500", "http_500", None)
+
+
+@pytest.mark.parametrize("raised", [httpx.ReadTimeout("slow"), httpx.ConnectError("down")])
+def test_network_errors_do_not_keep_the_request_and_its_key(call, call_v2, raised):
+    cut = Server(lambda: httpx.Response(200, stream=Chunks([], raised)))
+    for run, server, method in [
+        (call, Server(raised), "account_usage"),
+        (call_v2, Server(raised), "suivi_jetons"),
+        (call, cut, "account_usage"),
+        (call, cut, "iter_prospection_export"),
+    ]:
+        with pytest.raises(EntrepriseError) as caught:
+            run(server, method)
+        assert caught.value.__cause__ is None
+        assert caught.value.__context__ is None
+
+
+def test_every_public_type_is_exported():
+    public = {name for name, value in vars(types).items() if getattr(value, "__module__", "") == types.__name__}
+    aliases = {name for name, value in vars(types).items() if get_args(value)}
+    assert (public | aliases) - {"T"} <= set(entreprise_dev.__all__)
 
 
 def test_stalled_server_times_out(mode):
@@ -583,6 +652,10 @@ def test_pappers_suggestions_and_jetons(call_v2):
         ("extrait_pappers", SIREN, {}, f"extrait_pappers?siren={SIREN}"),
         ("extrait_inpi", SIREN, {}, f"extrait_inpi?siren={SIREN}"),
         ("avis_situation_insee", SIREN, {}, f"avis_situation_insee?siren={SIREN}"),
+        ("document_statuts", None, {"siret": SIRET, "annee": 2024}, f"statuts?siret={SIRET}&annee=2024"),
+        ("document_comptes_annuels", None, {"siret": SIRET}, f"comptes-annuels?siret={SIRET}"),
+        ("extrait_pappers", None, {"siret": SIRET}, f"extrait_pappers?siret={SIRET}"),
+        ("extrait_inpi", None, {"siret": SIRET}, f"extrait_inpi?siret={SIRET}"),
     ],
 )
 def test_pappers_pdfs(call_v2, method, argument, options, expected):
@@ -852,7 +925,9 @@ def test_bodacc_types():
 
 
 def test_intelligence_types():
-    server = Server(reply(200, {"data": SIGNALS, "meta": {}}), reply(200, {"data": DECISIONS, "meta": {"source": "judilibre"}}))
+    server = Server(
+        reply(200, {"data": SIGNALS, "meta": {}}), reply(200, {"data": DECISIONS, "meta": {"source": "judilibre"}})
+    )
     with EntrepriseClient("ent_test", transport=httpx.MockTransport(server)) as client:
         signals = assert_type(client.get_company_signals(SIREN)["data"], CompanySignals)
         assert assert_type(signals["financials"]["revenue_growth_yoy_pct"], float | None) == 20.01

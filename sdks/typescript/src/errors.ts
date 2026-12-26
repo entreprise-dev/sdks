@@ -61,17 +61,20 @@ function parseBody(text: string): Record<string, unknown> {
   }
 }
 
-export function errorFromResponse(response: Response, text: string): EntrepriseError {
+/** A server or proxy may echo the key: it is masked in every field it controls. */
+export function errorFromResponse(response: Response, text: string, apiKey: string): EntrepriseError {
   const body = parseBody(text);
   // /v1 nests { error: { code, message, request_id } }; /v2 is flat { error, message, statusCode }.
   const nested = typeof body.error === "object" && body.error !== null;
   const source = (nested ? body.error : { ...body, code: body.error }) as Record<string, unknown>;
-  const field = (name: string) => (typeof source[name] === "string" ? source[name] : undefined);
+  const redact = (value: string) => value.replaceAll(apiKey, "[redacted]");
+  const field = (name: string) => (typeof source[name] === "string" ? redact(source[name]) : undefined);
+  const headerId = response.headers.get("x-request-id");
   const ErrorClass = ERROR_BY_STATUS[response.status] ?? EntrepriseError;
   return new ErrorClass(field("message") ?? `HTTP ${response.status}`, {
     status: response.status,
     code: field("code") ?? `http_${response.status}`,
-    requestId: field("request_id") ?? response.headers.get("x-request-id") ?? undefined,
+    requestId: field("request_id") ?? (headerId === null ? undefined : redact(headerId)),
     retryAfter: parseRetryAfter(response.headers.get("retry-after")),
   });
 }
