@@ -1,4 +1,4 @@
-import { Transport, type ClientOptions } from "./transport.ts";
+import { Transport, type ClientOptions, type ExportStream } from "./transport.ts";
 import type {
   AccountUsage,
   AlertDelivery,
@@ -32,6 +32,7 @@ import type {
   Director,
   DownloadableDocument,
   Establishment,
+  EstablishmentsResponse,
   ExportParams,
   FinancialAccount,
   GetCompanyOptions,
@@ -77,6 +78,11 @@ export class EntrepriseClient {
     return this.#transport.json({ path: `/establishments/${digits(siret, 14, "siret")}`, idempotent: false });
   }
 
+  /** Every establishment, open or closed, head office first. */
+  async establishments(siren: string, options: DatasetPageOptions = {}): Promise<EstablishmentsResponse> {
+    return this.#transport.json({ path: companyPath(siren, "/establishments"), query: options, idempotent: false });
+  }
+
   /** `q` is optional: filters alone are a valid prospection query. */
   async search(params: SearchParams = {}): Promise<SearchResponse> {
     return this.#transport.json({ path: "/search", query: params, idempotent: false });
@@ -89,7 +95,7 @@ export class EntrepriseClient {
   }
 
   /** Leaving the loop early closes the connection. */
-  streamProspectionExport(params: ExportParams = {}): AsyncGenerator<CompanyCard, void, undefined> {
+  streamProspectionExport(params: ExportParams = {}): ExportStream<CompanyCard> {
     return this.#transport.ndjson({
       path: "/prospection/export",
       query: { ...params, format: "ndjson" },
@@ -98,7 +104,7 @@ export class EntrepriseClient {
   }
 
   /** Known opt-outs, natural persons and non-employer property SCIs are excluded. */
-  streamOutreachExport(params: ExportParams = {}): AsyncGenerator<OutreachCompany, void, undefined> {
+  streamOutreachExport(params: ExportParams = {}): ExportStream<OutreachCompany> {
     return this.#transport.ndjson({
       path: "/prospection/export",
       query: { ...params, format: "outreach_jsonl" },

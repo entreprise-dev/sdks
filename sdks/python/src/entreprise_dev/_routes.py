@@ -30,6 +30,7 @@ from .types import (
     Director,
     DownloadableDocument,
     Establishment,
+    EstablishmentsResponse,
     ExportParams,
     FinancialAccount,
     LocalDataResponse,
@@ -66,6 +67,11 @@ def company(siren: str, live: bool) -> Route[ApiResponse[CompanyProfile]]:
 
 def establishment(siret: str) -> Route[ApiResponse[Establishment]]:
     return Route(f"/establishments/{_digits(siret, 14, 'siret')}", idempotent=False)
+
+
+def establishments(siren: str, page: int, per_page: int) -> Route[EstablishmentsResponse]:
+    query = {"page": page, "per_page": per_page}
+    return Route(_company_path(siren, "/establishments"), query=query, idempotent=False)
 
 
 def search(params: SearchParams) -> Route[SearchResponse]:

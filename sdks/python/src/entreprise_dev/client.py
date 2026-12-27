@@ -1,4 +1,4 @@
-from collections.abc import AsyncGenerator, Generator, Sequence
+from collections.abc import Sequence
 
 import httpx
 from typing_extensions import Self, Unpack
@@ -7,7 +7,9 @@ from . import _routes
 from ._transport import (
     DEFAULT_MAX_RETRIES,
     DEFAULT_TIMEOUT,
+    AsyncExportStream,
     AsyncTransport,
+    ExportStream,
     SyncTransport,
     checked_key,
     checked_timeout,
@@ -38,6 +40,7 @@ from .types import (
     Director,
     DownloadableDocument,
     Establishment,
+    EstablishmentsResponse,
     ExportParams,
     FinancialAccount,
     LocalDataResponse,
@@ -84,6 +87,10 @@ class EntrepriseClient:
     def get_establishment(self, siret: str) -> ApiResponse[Establishment]:
         return self._transport.json(_routes.establishment(siret))
 
+    def establishments(self, siren: str, *, page: int = 1, per_page: int = 20) -> EstablishmentsResponse:
+        """Every establishment, open or closed, head office first; `per_page` is at most 100."""
+        return self._transport.json(_routes.establishments(siren, page, per_page))
+
     def search(self, **params: Unpack[SearchParams]) -> SearchResponse:
         """`q` is optional: filters alone are a valid prospection query."""
         return self._transport.json(_routes.search(params))
@@ -92,10 +99,10 @@ class EntrepriseClient:
         """1 to 100 SIRENs. Companies that are not found are omitted from `data`."""
         return self._transport.json(_routes.batch_companies(sirens))
 
-    def iter_prospection_export(self, **filters: Unpack[ExportParams]) -> Generator[CompanyCard, None, None]:
+    def iter_prospection_export(self, **filters: Unpack[ExportParams]) -> ExportStream[CompanyCard]:
         return self._transport.ndjson(_routes.prospection_export(filters))
 
-    def iter_outreach_export(self, **filters: Unpack[ExportParams]) -> Generator[OutreachCompany, None, None]:
+    def iter_outreach_export(self, **filters: Unpack[ExportParams]) -> ExportStream[OutreachCompany]:
         """Known opt-outs, natural persons and non-employer property SCIs are excluded."""
         return self._transport.ndjson(_routes.outreach_export(filters))
 
@@ -251,6 +258,10 @@ class AsyncEntrepriseClient:
     async def get_establishment(self, siret: str) -> ApiResponse[Establishment]:
         return await self._transport.json(_routes.establishment(siret))
 
+    async def establishments(self, siren: str, *, page: int = 1, per_page: int = 20) -> EstablishmentsResponse:
+        """Every establishment, open or closed, head office first; `per_page` is at most 100."""
+        return await self._transport.json(_routes.establishments(siren, page, per_page))
+
     async def search(self, **params: Unpack[SearchParams]) -> SearchResponse:
         """`q` is optional: filters alone are a valid prospection query."""
         return await self._transport.json(_routes.search(params))
@@ -259,10 +270,10 @@ class AsyncEntrepriseClient:
         """1 to 100 SIRENs. Companies that are not found are omitted from `data`."""
         return await self._transport.json(_routes.batch_companies(sirens))
 
-    def iter_prospection_export(self, **filters: Unpack[ExportParams]) -> AsyncGenerator[CompanyCard, None]:
+    def iter_prospection_export(self, **filters: Unpack[ExportParams]) -> AsyncExportStream[CompanyCard]:
         return self._transport.ndjson(_routes.prospection_export(filters))
 
-    def iter_outreach_export(self, **filters: Unpack[ExportParams]) -> AsyncGenerator[OutreachCompany, None]:
+    def iter_outreach_export(self, **filters: Unpack[ExportParams]) -> AsyncExportStream[OutreachCompany]:
         """Known opt-outs, natural persons and non-employer property SCIs are excluded."""
         return self._transport.ndjson(_routes.outreach_export(filters))
 

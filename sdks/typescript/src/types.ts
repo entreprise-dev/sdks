@@ -236,6 +236,25 @@ export interface Establishment {
   pays?: string | null;
 }
 
+/** One page of the establishments of a company. */
+export interface CompanyEstablishments {
+  siren: string;
+  /** Every establishment, on all pages. */
+  total: number;
+  etablissements: Establishment[];
+}
+
+export interface EstablishmentsMeta extends ResponseMeta {
+  source: "sirene_local";
+  page: number;
+  per_page: number;
+}
+
+export interface EstablishmentsResponse {
+  data: CompanyEstablishments;
+  meta: EstablishmentsMeta;
+}
+
 export interface Director {
   personne_morale: boolean;
   qualite?: string | null;
@@ -1213,6 +1232,9 @@ export interface IntellectualProperty {
   date_publication?: string;
   date_enregistrement?: string;
   date_expiration?: string;
+  /** Year alone, when the source states no day. */
+  annee_publication?: string;
+  annee_delivrance?: string;
   statut?: string;
   classes?: string[];
   deposants: TitleHolder[];
@@ -1259,8 +1281,29 @@ export interface CompanyCompliance {
   conventions_collectives: CollectiveAgreement[];
 }
 
+/**
+ * `loaded`: these are all the titles known to INPI, possibly none.
+ * `partial`: some may be missing, because this company was not fully synced yet.
+ */
+export type Coverage = "loaded" | "partial" | "unavailable";
+
+export interface TitleCoverage {
+  marques: Coverage;
+  brevets: Coverage;
+  dessins: Coverage;
+}
+
+/** When each kind was last read from its source. */
+export interface TitleDates {
+  marques: string | null;
+  brevets: string | null;
+  dessins: string | null;
+}
+
 export interface CompanyIp {
   marques: DatasetSection<IntellectualProperty>;
   brevets: DatasetSection<IntellectualProperty>;
   dessins: DatasetSection<IntellectualProperty>;
+  coverage?: TitleCoverage;
+  as_of?: TitleDates;
 }

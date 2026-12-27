@@ -4,7 +4,7 @@ import math
 import random
 import re
 import time
-from collections.abc import AsyncGenerator, Generator, Iterator, Mapping
+from collections.abc import AsyncGenerator, Generator, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Any, Generic, Literal, TypeVar
@@ -58,7 +58,8 @@ class Route(Generic[T]):
 
 
 def _query_value(value: Any) -> Any:
-    return ",".join(map(str, value)) if isinstance(value, (list, tuple)) else value
+    is_list = isinstance(value, Sequence) and not isinstance(value, (str, bytes))
+    return ",".join(map(str, value)) if is_list else value
 
 
 def _build_request(client: httpx.Client | httpx.AsyncClient, route: Route[Any]) -> httpx.Request:
@@ -120,6 +121,52 @@ class _NdjsonDecoder:
                 yield _parse_json(line, self._status)
 
 
+class _Truncation:
+    """`truncated` is None until the first row is requested."""
+
+    _headers: httpx.Headers
+
+    @property
+    def truncated(self) -> bool | None:
+        """True when more companies match than the export delivers: `max_rows` or the monthly row quota was reached."""
+        value = self._headers.get("x-entreprise-truncated")
+        return None if value is None else value == "true"
+
+
+class ExportStream(_Truncation, Generator[T, None, None]):
+    """Rows of an export."""
+
+    def __init__(self, rows: Generator[T, None, None], headers: httpx.Headers) -> None:
+        self._rows = rows
+        self._headers = headers
+
+    def send(self, value: None, /) -> T:
+        return self._rows.send(value)
+
+    def throw(self, *error: Any) -> T:
+        return self._rows.throw(*error)
+
+    def close(self) -> None:
+        self._rows.close()
+
+
+class AsyncExportStream(_Truncation, AsyncGenerator[T, None]):
+    """Rows of an export."""
+
+    def __init__(self, rows: AsyncGenerator[T, None], headers: httpx.Headers) -> None:
+        self._rows = rows
+        self._headers = headers
+
+    async def asend(self, value: None, /) -> T:
+        return await self._rows.asend(value)
+
+    async def athrow(self, *error: Any) -> T:
+        return await self._rows.athrow(*error)
+
+    async def aclose(self) -> None:
+        await self._rows.aclose()
+
+
 class SyncTransport:
     def __init__(self, client: httpx.Client, api_key: str, max_retries: int) -> None:
         self.client = client
@@ -140,8 +187,13 @@ class SyncTransport:
         data: T = _parse_json(response.content, response.status_code)
         return data
 
-    def ndjson(self, route: Route[T]) -> Generator[T, None, None]:
+    def ndjson(self, route: Route[T]) -> ExportStream[T]:
+        headers = httpx.Headers()
+        return ExportStream(self._rows(route, headers), headers)
+
+    def _rows(self, route: Route[T], headers: httpx.Headers) -> Generator[T, None, None]:
         response = self._open(route)
+        headers.update(response.headers)
         decoder = _NdjsonDecoder(response.status_code)
         try:
             with _network_errors():
@@ -190,8 +242,13 @@ class AsyncTransport:
         data: T = _parse_json(response.content, response.status_code)
         return data
 
-    async def ndjson(self, route: Route[T]) -> AsyncGenerator[T, None]:
+    def ndjson(self, route: Route[T]) -> AsyncExportStream[T]:
+        headers = httpx.Headers()
+        return AsyncExportStream(self._rows(route, headers), headers)
+
+    async def _rows(self, route: Route[T], headers: httpx.Headers) -> AsyncGenerator[T, None]:
         response = await self._open(route)
+        headers.update(response.headers)
         decoder = _NdjsonDecoder(response.status_code)
         try:
             with _network_errors():

@@ -10,10 +10,10 @@ Sync and async clients share the same methods, built on `httpx`. Filters, respon
 uv add entreprise-dev
 ```
 
-Or with pip:
+Or in an existing environment:
 
 ```bash
-pip install entreprise-dev
+uv pip install entreprise-dev
 ```
 
 ## Quickstart
@@ -117,11 +117,14 @@ while cursor := page["next_cursor"]:
 Streams active legal entities without a known opt-out, one row at a time. Needs the `exports:read` scope.
 
 ```python
-for lead in client.iter_outreach_export(**filters, max_rows=500):
+leads = client.iter_outreach_export(**filters, max_rows=500)
+for lead in leads:
     print(lead["siren"], lead["company_name"])
+if leads.truncated:
+    print("More companies match than were exported")
 ```
 
-You remain responsible for informing contacts and honouring objections (GDPR). `iter_prospection_export` returns every match, without that filtering. An export stops at your remaining monthly row quota: compare the rows received with the `total` of a search.
+You remain responsible for informing contacts and honouring objections (GDPR). `iter_prospection_export` returns every match, without that filtering. An export stops at `max_rows` or at your remaining monthly row quota: `truncated` is then `True`. It is `None` until the first row is requested.
 
 ### Documents
 
@@ -157,6 +160,8 @@ print(won["total"], [contract.get("objet") for contract in won["items"]])
 | `get_compliance(siren)` | Annuaire flags, FINESS, HATVP, CNIL DPO, JADE and KALI |
 | `get_ip(siren)` | INPI trademarks, patents and designs |
 
+`get_ip` also returns `coverage` and `as_of`, each with `marques`, `brevets` and `dessins`. `coverage` is `loaded` (every title known to INPI, possibly none), `partial` (some may be missing) or `unavailable`. `as_of` is the date each kind was last read from its source, or `None`. Both keys can be absent.
+
 ### Annual accounts and associations
 
 ```python
@@ -186,7 +191,18 @@ webhook = client.create_webhook(
 client.create_watch("780129987", webhook_id=webhook["id"])
 ```
 
-Store `webhook["signing_secret"]`: it is returned once. Then [verify every signature](https://entreprise.dev/webhooks.md) before parsing a delivery.
+Store `webhook["signing_secret"]`: it is returned once. Verify each delivery on the raw body, before parsing the JSON:
+
+```python
+from entreprise_dev import verify_webhook_signature
+
+
+def is_authentic(raw_body: bytes, headers: dict[str, str]) -> bool:
+    secret = os.environ["ENTREPRISE_WEBHOOK_SECRET"]
+    return verify_webhook_signature(raw_body, headers.get("x-entreprise-signature"), secret)
+```
+
+Pass the full secret, `whsec_` included. A malformed header, a wrong signature or a timestamp more than 300 seconds away returns `False`: change that limit with `tolerance_seconds`. A delivery can arrive twice: ignore an `x-entreprise-delivery` already handled. See the [webhook reference](https://entreprise.dev/webhooks.md).
 
 `WebhookEvent` lists every event. Notice events carry the BODACC notices in `data.notices`, with their status, court, excerpt and link:
 
@@ -231,6 +247,7 @@ print(result["added"], result["skipped"], result["invalid"])
 | --- | --- |
 | `get_company(siren, live=True)` | Profile enriched from the official registers |
 | `get_establishment(siret)` | One establishment |
+| `establishments(siren, page=1, per_page=20)` | Every establishment, open or closed, head office first: `siren`, `total` and `etablissements`. 1 credit per page |
 | `get_directors`, `get_financials` | One section of the profile |
 | `get_bodacc(siren, limit=100, cursor=None, famille=None, date_min=None, date_max=None)` | BODACC notices, newest first. Pass `meta.next_cursor` as `cursor` for the next page |
 | `get_court_decisions(siren, page=0, page_size=10)` | Judilibre decisions, `page` starts at 0 |

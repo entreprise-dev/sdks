@@ -180,6 +180,25 @@ class Establishment(TypedDict):
     pays: NotRequired[str | None]
 
 
+class CompanyEstablishments(TypedDict):
+    """One page of the establishments of a company."""
+
+    siren: str
+    total: int  # every establishment, on all pages
+    etablissements: list[Establishment]
+
+
+class EstablishmentsMeta(ResponseMeta):
+    source: Required[Literal["sirene_local"]]
+    page: Required[int]
+    per_page: Required[int]
+
+
+class EstablishmentsResponse(TypedDict):
+    data: CompanyEstablishments
+    meta: EstablishmentsMeta
+
+
 class Director(TypedDict):
     personne_morale: bool
     qualite: NotRequired[str | None]
@@ -1142,6 +1161,8 @@ class IntellectualProperty(TypedDict, total=False):
     date_publication: str
     date_enregistrement: str
     date_expiration: str
+    annee_publication: str
+    annee_delivrance: str
     statut: str
     classes: list[str]
     deposants: Required[list[TitleHolder]]
@@ -1188,7 +1209,27 @@ class CompanyCompliance(TypedDict):
     conventions_collectives: list[CollectiveAgreement]
 
 
+Coverage = Literal["loaded", "partial", "unavailable"]
+"""`loaded`: all the titles known to INPI, possibly none; `partial`: some may be missing."""
+
+
+class TitleCoverage(TypedDict):
+    marques: Coverage
+    brevets: Coverage
+    dessins: Coverage
+
+
+class TitleDates(TypedDict):
+    """When each kind was last read from its source."""
+
+    marques: str | None
+    brevets: str | None
+    dessins: str | None
+
+
 class CompanyIp(TypedDict):
     marques: DatasetSection[IntellectualProperty]
     brevets: DatasetSection[IntellectualProperty]
     dessins: DatasetSection[IntellectualProperty]
+    coverage: NotRequired[TitleCoverage]
+    as_of: NotRequired[TitleDates]

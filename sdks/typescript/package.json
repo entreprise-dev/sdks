@@ -1,6 +1,6 @@
 {
   "name": "@entreprise-dev/sdk",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "description": "Official TypeScript SDK for Entreprise.dev, the French company data API (SIREN, SIRET, INPI, BODACC)",
   "license": "MIT",
   "author": "Entreprise.dev (https://entreprise.dev)",

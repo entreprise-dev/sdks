@@ -1,3 +1,4 @@
+from ._transport import AsyncExportStream, ExportStream
 from .client import AsyncEntrepriseClient, EntrepriseClient
 from .errors import AuthenticationError, EntrepriseError, NotFoundError, RateLimitError
 from .pappers import AsyncPappersClient, PappersClient
@@ -30,6 +31,7 @@ from .types import (
     CompanyContracts,
     CompanyDocument,
     CompanyEnrichment,
+    CompanyEstablishments,
     CompanyGroup,
     CompanyHistory,
     CompanyIp,
@@ -46,6 +48,7 @@ from .types import (
     CourtDecisionsPage,
     CourtDecisionsResponse,
     CourtDecisionsSource,
+    Coverage,
     CreateAlertParams,
     CreatedWebhook,
     DatasetSection,
@@ -57,6 +60,8 @@ from .types import (
     DpoDesignation,
     DpoOrganisation,
     Establishment,
+    EstablishmentsMeta,
+    EstablishmentsResponse,
     EstablishmentSuccession,
     ExportParams,
     FacetBucket,
@@ -111,6 +116,8 @@ from .types import (
     SearchParams,
     SearchResponse,
     SuccessionLink,
+    TitleCoverage,
+    TitleDates,
     TitleHolder,
     UsageCounter,
     Watch,
@@ -118,6 +125,7 @@ from .types import (
     WebhookEvent,
     WorkforceSignals,
 )
+from .webhooks import verify_webhook_signature
 
 __all__ = [
     "AccountPage",
@@ -136,6 +144,7 @@ __all__ = [
     "AssociationsMeta",
     "AssociationsResponse",
     "AsyncEntrepriseClient",
+    "AsyncExportStream",
     "AsyncPappersClient",
     "AuthenticationError",
     "BodaccDepot",
@@ -151,6 +160,7 @@ __all__ = [
     "CompanyContracts",
     "CompanyDocument",
     "CompanyEnrichment",
+    "CompanyEstablishments",
     "CompanyGroup",
     "CompanyHistory",
     "CompanyIp",
@@ -167,6 +177,7 @@ __all__ = [
     "CourtDecisionsPage",
     "CourtDecisionsResponse",
     "CourtDecisionsSource",
+    "Coverage",
     "CreateAlertParams",
     "CreatedWebhook",
     "DatasetSection",
@@ -181,7 +192,10 @@ __all__ = [
     "EntrepriseError",
     "Establishment",
     "EstablishmentSuccession",
+    "EstablishmentsMeta",
+    "EstablishmentsResponse",
     "ExportParams",
+    "ExportStream",
     "FacetBucket",
     "FacetBuckets",
     "FinancialAccount",
@@ -237,10 +251,13 @@ __all__ = [
     "SearchParams",
     "SearchResponse",
     "SuccessionLink",
+    "TitleCoverage",
+    "TitleDates",
     "TitleHolder",
     "UsageCounter",
     "Watch",
     "Webhook",
     "WebhookEvent",
     "WorkforceSignals",
+    "verify_webhook_signature",
 ]

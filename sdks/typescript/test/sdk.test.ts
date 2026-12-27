@@ -10,8 +10,10 @@ import {
   NotFoundError,
   PappersClient,
   RateLimitError,
+  verifyWebhookSignature,
 } from "../src/index.ts";
 import type {
+  EstablishmentsResponse,
   AnnualAccountsResponse,
   AssociationsResponse,
   CompanyProfile,
@@ -129,6 +131,12 @@ const v1Routes: [string, (client: EntrepriseClient) => Promise<unknown>, string,
   ["batchCompanies", (c) => c.batchCompanies(["780129987"]), "POST /v1/companies/batch", { sirens: ["780129987"] }],
   ["getDirectors", (c) => c.getDirectors("780129987"), "GET /v1/companies/780129987/directors"],
   ["getFinancials", (c) => c.getFinancials("780129987"), "GET /v1/companies/780129987/financials"],
+  ["establishments", (c) => c.establishments("780129987"), "GET /v1/companies/780129987/establishments"],
+  [
+    "establishments page",
+    (c) => c.establishments("780129987", { page: 2, per_page: 50 }),
+    "GET /v1/companies/780129987/establishments?page=2&per_page=50",
+  ],
   ["getCompanyAnnualAccounts", (c) => c.getCompanyAnnualAccounts("780129987"), "GET /v1/companies/780129987/accounts"],
   ["getAssociation", (c) => c.getAssociation(" w2a1234567 "), "GET /v1/associations/W2A1234567"],
   ["searchAssociations", (c) => c.searchAssociations({ q: "a&b" }), "GET /v1/associations/search?q=a%26b"],
@@ -228,6 +236,7 @@ test("malformed identifiers never reach the network", async (t) => {
   await assert.rejects(server.v1().deleteWatch("1"), TypeError);
   await assert.rejects(server.v1().watchCompaniesBulk({ sirens: ["780129987", "1"] }), TypeError);
   await assert.rejects(server.v1().getCompanySignals("1"), TypeError);
+  await assert.rejects(server.v1().establishments("1"), TypeError);
   await assert.rejects(server.v1().getCompanyAnnualAccounts("1"), TypeError);
   for (const id of ["780129987", "W12345678", "W75123456X", "../webhooks"]) {
     await assert.rejects(server.v1().getAssociation(id), /RNA number/);
@@ -312,6 +321,7 @@ const unsafeCalls: Record<string, (client: EntrepriseClient) => Promise<unknown>
   deleteWebhook: (client) => client.deleteWebhook("1"),
   deleteWatch: (client) => client.deleteWatch("780129987"),
   deleteAlert: (client) => client.deleteAlert("1"),
+  establishments: (client) => client.establishments("780129987"),
   getCompanyAnnualAccounts: (client) => client.getCompanyAnnualAccounts("780129987"),
   getAssociation: (client) => client.getAssociation("W751234567"),
   searchAssociations: (client) => client.searchAssociations({ q: "judo" }),
@@ -447,6 +457,48 @@ test("outreach export asks for the CNIL format", async (t) => {
   for await (const row of server.v1().streamOutreachExport({ departments: ["75"], max_rows: 500 })) rows.push(row.company_name);
   assert.deepEqual(rows, ["ACME"]);
   assert.equal(server.requests[0]!.url, "/v1/prospection/export?departments=75&max_rows=500&format=outreach_jsonl");
+});
+
+test("exports expose the truncation header once the first row is requested", async (t) => {
+  const exported = (headers: Record<string, string>): Reply => (response) =>
+    void response.writeHead(200, headers).end('{"siren":"1"}\n');
+  const server = await serve(
+    t, exported({ "x-entreprise-truncated": "true" }), exported({ "x-entreprise-truncated": "false" }), exported({}),
+  );
+  for (const expected of [true, false, undefined]) {
+    const rows = server.v1().streamProspectionExport();
+    assert.equal(rows.truncated, undefined);
+    for await (const row of rows) assert.equal(row.siren, "1");
+    assert.equal(rows.truncated, expected);
+  }
+});
+
+// Expected value from `printf '1700000000.{"a":1}' | openssl dgst -sha256 -hmac whsec_test`, as in the API tests.
+test("webhook signatures are verified", (t) => {
+  const [body, secret, signedAt] = ['{"a":1}', "whsec_test", 1_700_000_000];
+  const digest = "38877139021993b830af32feea6e18a8da83eb2f6e49ee50bd9e4cf4ca4d3789";
+  const header = `t=${signedAt},v1=${digest}`;
+  t.mock.timers.enable({ apis: ["Date"], now: signedAt * 1000 });
+  assert.ok(verifyWebhookSignature(body, header, secret));
+  assert.ok(verifyWebhookSignature(new TextEncoder().encode(body), header, secret));
+  assert.ok(!verifyWebhookSignature(`${body} `, header, secret));
+  assert.ok(!verifyWebhookSignature(body, header, "whsec_other"));
+  assert.ok(!verifyWebhookSignature(body, `t=${signedAt + 1},v1=${digest}`, secret));
+  const malformed = [
+    "", null, undefined, digest, `v1=${digest}`, `t=x,v1=${digest}`, `t=${signedAt},v1=abc`, `${header},v0=x`, `${header}\n`,
+    `t=${"9".repeat(5000)},v1=${digest}`,
+  ];
+  for (const value of malformed) assert.ok(!verifyWebhookSignature(body, value, secret), String(value));
+  assert.throws(() => verifyWebhookSignature(body, header, ""), TypeError);
+  for (const [offset, options, expected] of [
+    [300, {}, true], [301, {}, false], [-300, {}, true], [-301, {}, false],
+    [301, { toleranceSeconds: 600 }, true], [11, { toleranceSeconds: 10 }, false],
+    [0, { toleranceSeconds: NaN }, false], [0, { toleranceSeconds: Infinity }, false],
+    [0, { toleranceSeconds: -Infinity }, false], [0, { toleranceSeconds: -1 }, false],
+  ] as const) {
+    t.mock.timers.setTime((signedAt + offset) * 1000);
+    assert.equal(verifyWebhookSignature(body, header, secret, options), expected, `${offset}`);
+  }
 });
 
 test("export yields before the end, and leaving the loop closes the connection", async (t) => {
@@ -961,6 +1013,23 @@ for (const [url, download] of pdfRoutes) {
     assert.equal((await failure(download(server))).status, 404);
   });
 }
+
+test("establishments and intellectual property coverage are typed", async (t) => {
+  const page: EstablishmentsResponse = {
+    data: { siren: "780129987", total: 226, etablissements: [{ siret: "78012998704037", siege: true }] },
+    meta: { source: "sirene_local", page: 1, per_page: 1 },
+  };
+  const ip: CompanyIp = {
+    ...IP,
+    coverage: { marques: "loaded", brevets: "partial", dessins: "unavailable" },
+    as_of: { marques: "2026-12-01", brevets: "2026-12-01", dessins: null },
+  };
+  const server = await serve(t, json(200, page), json(200, { data: ip, meta: {} }));
+  const found = await server.v1().establishments("780129987", { per_page: 1 });
+  const siret: string | undefined = found.data.etablissements[0]?.siret;
+  assert.deepEqual([found, siret], [page, "78012998704037"]);
+  assert.deepEqual((await server.v1().getIp("780129987")).data, ip);
+});
 
 test("v1 accounts, associations and profile are typed", async (t) => {
   const accounts: AnnualAccountsResponse = {

@@ -91,12 +91,14 @@ while (page.next_cursor) {
 Streams active legal entities without a known opt-out, one row at a time. Needs the `exports:read` scope.
 
 ```ts
-for await (const lead of client.streamOutreachExport({ ...filters, max_rows: 500 })) {
+const leads = client.streamOutreachExport({ ...filters, max_rows: 500 });
+for await (const lead of leads) {
   console.log(lead.siren, lead.company_name);
 }
+if (leads.truncated) console.log("More companies match than were exported");
 ```
 
-You remain responsible for informing contacts and honouring objections (GDPR). `streamProspectionExport` returns every match, without that filtering. An export stops at your remaining monthly row quota: compare the rows received with `search().total`.
+You remain responsible for informing contacts and honouring objections (GDPR). `streamProspectionExport` returns every match, without that filtering. An export stops at `max_rows` or at your remaining monthly row quota: `truncated` is then `true`. It is `undefined` until the first row is requested.
 
 ### Documents
 
@@ -132,6 +134,8 @@ console.log(data.titulaire.total, data.titulaire.items[0]?.acheteur?.nom);
 | `getCompliance(siren)` | Annuaire flags, FINESS, HATVP, CNIL DPO, JADE and KALI |
 | `getIp(siren)` | INPI trademarks, patents and designs |
 
+`getIp` also returns `coverage` and `as_of`, each with `marques`, `brevets` and `dessins`. `coverage` is `loaded` (every title known to INPI, possibly none), `partial` (some may be missing) or `unavailable`. `as_of` is the date each kind was last read from its source, or `null`. Both keys can be absent.
+
 ### Annual accounts and associations
 
 ```ts
@@ -160,21 +164,23 @@ const { data: webhook } = await client.createWebhook({
 await client.createWatch({ siren: "780129987", webhook_id: webhook.id });
 ```
 
-Store `webhook.signing_secret`: it is returned once. Verify the HMAC-SHA256 signature on the raw body, before parsing the JSON:
+Store `webhook.signing_secret`: it is returned once. Verify each delivery on the raw body, before parsing the JSON:
 
 ```ts
-import { createHmac, timingSafeEqual } from "node:crypto";
+import { verifyWebhookSignature } from "@entreprise-dev/sdk";
 
-export function isSigned(rawBody: Uint8Array, header: string, secret: string, toleranceSeconds = 300): boolean {
-  const [, timestamp, signature] = /^t=(\d+),v1=([0-9a-f]{64})$/.exec(header) ?? [];
-  if (!timestamp || !signature) return false;
-  if (Math.abs(Date.now() / 1000 - Number(timestamp)) > toleranceSeconds) return false;
-  const expected = createHmac("sha256", secret).update(`${timestamp}.`).update(rawBody).digest();
-  return timingSafeEqual(expected, Buffer.from(signature, "hex"));
+export async function POST(request: Request): Promise<Response> {
+  const rawBody = await request.text();
+  const header = request.headers.get("x-entreprise-signature");
+  if (!verifyWebhookSignature(rawBody, header, process.env.ENTREPRISE_WEBHOOK_SECRET!)) {
+    return new Response(null, { status: 400 });
+  }
+  const event = JSON.parse(rawBody);
+  return new Response(null, { status: 204 });
 }
 ```
 
-Pass the `x-entreprise-signature` header and the full secret, `whsec_` included. A delivery can arrive twice: ignore an `x-entreprise-delivery` already handled. See the [webhook reference](https://entreprise.dev/webhooks.md).
+Pass the full secret, `whsec_` included. A malformed header, a wrong signature or a timestamp more than 300 seconds away returns `false`: change that limit with `{ toleranceSeconds }`. A delivery can arrive twice: ignore an `x-entreprise-delivery` already handled. See the [webhook reference](https://entreprise.dev/webhooks.md).
 
 `WebhookEvent` lists every event. Notice events carry the BODACC notices in `data.notices`, with their status, court, excerpt and link:
 
@@ -219,6 +225,7 @@ console.log(data.added, data.skipped, data.invalid);
 | --- | --- |
 | `getCompany(siren, { live: true })` | Profile enriched from the official registers |
 | `getEstablishment(siret)` | One establishment |
+| `establishments(siren, { page, per_page })` | Every establishment, open or closed, head office first: `siren`, `total` and `etablissements`. 1 credit per page |
 | `getDirectors`, `getFinancials` | One section of the profile |
 | `getBodacc(siren, { limit, cursor, famille, date_min, date_max })` | BODACC notices, newest first. Pass `meta.next_cursor` as `cursor` for the next page |
 | `getCourtDecisions(siren, { page, page_size })` | Judilibre decisions, `page` starts at 0 |

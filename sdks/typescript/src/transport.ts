@@ -19,6 +19,15 @@ export interface ApiRequest {
   idempotent?: boolean;
 }
 
+/** Rows of an export. Leaving the loop early closes the connection. */
+export interface ExportStream<T> extends AsyncGenerator<T, void, undefined> {
+  /**
+   * True when more companies match than the export delivers, because of `max_rows` or of the monthly row quota.
+   * Undefined until the first row is requested.
+   */
+  readonly truncated: boolean | undefined;
+}
+
 const MAX_BACKOFF_MS = 8_000;
 const MAX_RETRY_AFTER_SECONDS = 30;
 const GATEWAY_ERRORS = [502, 503, 504];
@@ -131,8 +140,18 @@ export class Transport {
     return new Uint8Array(await deadline.run(() => response.arrayBuffer()));
   }
 
-  async *ndjson<T>(request: ApiRequest): AsyncGenerator<T, void, undefined> {
+  ndjson<T>(request: ApiRequest): ExportStream<T> {
+    let truncated: boolean | undefined;
+    const rows = this.#rows<T>(request, (headers) => {
+      const value = headers.get("x-entreprise-truncated");
+      truncated = value === null ? undefined : value === "true";
+    });
+    return Object.defineProperty(rows, "truncated", { get: () => truncated }) as ExportStream<T>;
+  }
+
+  async *#rows<T>(request: ApiRequest, onHeaders: (headers: Headers) => void): AsyncGenerator<T, void, undefined> {
     const { response, deadline } = await this.#open(request, "application/x-ndjson");
+    onHeaders(response.headers);
     const reader = response.body?.getReader();
     if (!reader) return;
     const decoder = new TextDecoder();

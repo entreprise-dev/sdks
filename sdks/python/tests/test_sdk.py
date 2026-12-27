@@ -1,9 +1,9 @@
 import asyncio
-import inspect
 import json
 import socket
 import traceback
-from collections.abc import AsyncIterator, Callable, Iterator
+from collections import UserList
+from collections.abc import AsyncGenerator, AsyncIterator, Callable, Generator, Iterator
 from datetime import datetime, timedelta, timezone
 from email.utils import format_datetime
 from typing import Any, Literal, get_args
@@ -30,6 +30,7 @@ from entreprise_dev import (
     DirectorSanctionHit,
     EntrepriseClient,
     EntrepriseError,
+    EstablishmentsResponse,
     LocalDataMeta,
     LocalDataResponse,
     LocalDataSource,
@@ -37,6 +38,7 @@ from entreprise_dev import (
     PappersClient,
     RateLimitError,
     types,
+    verify_webhook_signature,
 )
 from entreprise_dev.types import (
     AdministrativeDecision,
@@ -157,12 +159,12 @@ def runner(mode: str, client_class: Any, async_client_class: Any) -> Callable[..
         transport = httpx.MockTransport(server)
         async with async_client_class("ent_test", transport=transport, **(options or {})) as client:
             result = getattr(client, method)(*args, **kwargs)
-            return [row async for row in result] if inspect.isasyncgen(result) else await result
+            return [row async for row in result] if isinstance(result, AsyncGenerator) else await result
 
     def run_sync(server: Any, method: str, *args: Any, options: Any = None, **kwargs: Any) -> Any:
         with client_class("ent_test", transport=httpx.MockTransport(server), **(options or {})) as client:
             result = getattr(client, method)(*args, **kwargs)
-            return list(result) if inspect.isgenerator(result) else result
+            return list(result) if isinstance(result, Generator) else result
 
     return run_sync if mode == "sync" else lambda *args, **kwargs: asyncio.run(run_async(*args, **kwargs))
 
@@ -211,6 +213,14 @@ def sleeps(monkeypatch: pytest.MonkeyPatch) -> list[float]:
         ("batch_companies", [[SIREN]], {}, "POST /v1/companies/batch", {"sirens": [SIREN]}),
         ("get_directors", [SIREN], {}, f"GET /v1/companies/{SIREN}/directors", None),
         ("get_financials", [SIREN], {}, f"GET /v1/companies/{SIREN}/financials", None),
+        ("establishments", [SIREN], {}, f"GET /v1/companies/{SIREN}/establishments?page=1&per_page=20", None),
+        (
+            "establishments",
+            [SIREN],
+            {"page": 2, "per_page": 50},
+            f"GET /v1/companies/{SIREN}/establishments?page=2&per_page=50",
+            None,
+        ),
         ("get_company_annual_accounts", [SIREN], {}, f"GET /v1/companies/{SIREN}/accounts", None),
         ("get_association", [" w2a1234567 "], {}, "GET /v1/associations/W2A1234567", None),
         (
@@ -326,6 +336,7 @@ def test_v1_routes(call: Any, method: str, args: Any, kwargs: Any, expected: Any
         ("delete_watch", "1"),
         ("watch_companies_bulk", [SIREN, "1"]),
         ("get_company_signals", "1"),
+        ("establishments", "1"),
         ("get_company_annual_accounts", "1"),
         ("get_association", SIREN),
         ("get_association", "W12345678"),
@@ -410,6 +421,7 @@ unsafe_calls = pytest.mark.parametrize(
         ("delete_webhook", ["1"], {}),
         ("delete_watch", [SIREN], {}),
         ("delete_alert", ["1"], {}),
+        ("establishments", [SIREN], {}),
         ("get_company_annual_accounts", [SIREN], {}),
         ("get_association", ["W751234567"], {}),
         ("search_associations", ["judo"], {}),
@@ -526,7 +538,11 @@ def test_every_public_type_is_exported() -> None:
 
 def test_stalled_server_times_out(mode: str) -> None:
     with socket.create_server(("127.0.0.1", 0)) as listener:
-        options: dict[str, Any] = {"base_url": f"http://127.0.0.1:{listener.getsockname()[1]}/v1", "timeout": 0.05, "transport": None}
+        options: dict[str, Any] = {
+            "base_url": f"http://127.0.0.1:{listener.getsockname()[1]}/v1",
+            "timeout": 0.05,
+            "transport": None,
+        }
 
         async def run_async() -> Any:
             async with AsyncEntrepriseClient("ent_test", **options) as client:
@@ -599,6 +615,132 @@ def test_export_retries_429_then_maps_api_errors_and_never_replays_503(call: Any
         call(gateway, "iter_prospection_export")
     assert caught.value.status == 503
     assert len(gateway.requests) == 1
+
+
+@pytest.mark.parametrize(("header", "expected"), [("true", True), ("false", False), (None, None)])
+def test_exports_expose_the_truncation_header(mode: str, header: str | None, expected: bool | None) -> None:
+    headers = {"x-entreprise-truncated": header} if header else {}
+    server = Server(lambda: httpx.Response(200, content=b'{"siren":"1"}\n', headers=headers))
+    transport = httpx.MockTransport(server)
+
+    async def run_async() -> None:
+        async with AsyncEntrepriseClient("ent_test", transport=transport) as client:
+            rows = client.iter_prospection_export()
+            assert rows.truncated is None
+            assert [row["siren"] async for row in rows] == ["1"]
+            assert rows.truncated is expected
+
+    if mode == "async":
+        return asyncio.run(run_async())
+    with EntrepriseClient("ent_test", transport=transport) as client:
+        rows = client.iter_prospection_export()
+        assert rows.truncated is None
+        assert [row["siren"] for row in rows] == ["1"]
+        assert rows.truncated is expected
+
+
+def test_async_export_closes_early() -> None:
+    stream = Chunks([b'{"siren":"1"}\n'], AssertionError("read too far"))
+    server = Server(lambda: httpx.Response(200, stream=stream))
+
+    async def run() -> None:
+        async with AsyncEntrepriseClient("ent_test", transport=httpx.MockTransport(server)) as client:
+            rows = client.iter_prospection_export()
+            assert (await rows.__anext__())["siren"] == "1"
+            await rows.aclose()
+            assert stream.closed
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("naf", [["62.01Z", "62.02A"], ("62.01Z", "62.02A"), UserList(["62.01Z", "62.02A"])])
+def test_any_sequence_is_a_list_filter(call: Any, naf: Any) -> None:
+    server = Server(reply())
+    call(server, "search", q="ab", naf=naf)
+    assert server.requests[0].url.query == b"q=ab&naf=62.01Z%2C62.02A"
+
+
+# Expected value from `printf '1700000000.{"a":1}' | openssl dgst -sha256 -hmac whsec_test`, as in the API tests.
+SIGNED_AT, SIGNED_BODY, DIGEST = (
+    1_700_000_000,
+    b'{"a":1}',
+    "38877139021993b830af32feea6e18a8da83eb2f6e49ee50bd9e4cf4ca4d3789",
+)
+SIGNATURE = f"t={SIGNED_AT},v1={DIGEST}"
+
+
+@pytest.mark.parametrize(
+    ("body", "header", "secret", "expected"),
+    [
+        (SIGNED_BODY, SIGNATURE, "whsec_test", True),
+        (SIGNED_BODY.decode(), SIGNATURE, "whsec_test", True),
+        (SIGNED_BODY + b" ", SIGNATURE, "whsec_test", False),
+        (SIGNED_BODY, SIGNATURE, "whsec_other", False),
+        (SIGNED_BODY, f"t={SIGNED_AT + 1},v1={DIGEST}", "whsec_test", False),
+        *[
+            (SIGNED_BODY, header, "whsec_test", False)
+            for header in [
+                None,
+                "",
+                DIGEST,
+                f"v1={DIGEST}",
+                f"t=x,v1={DIGEST}",
+                f"t={SIGNED_AT},v1=abc",
+                f"{SIGNATURE},v0=x",
+                f"{SIGNATURE}\n",
+                f"t={'9' * 5000},v1={DIGEST}",
+            ]
+        ],
+    ],
+)
+def test_webhook_signature(
+    monkeypatch: pytest.MonkeyPatch, body: bytes | str, header: str | None, secret: str, expected: bool
+) -> None:
+    monkeypatch.setattr("entreprise_dev.webhooks.time.time", lambda: SIGNED_AT)
+    assert verify_webhook_signature(body, header, secret) is expected
+
+
+@pytest.mark.parametrize(
+    ("offset", "options", "expected"),
+    [
+        (300, {}, True),
+        (301, {}, False),
+        (-300, {}, True),
+        (-301, {}, False),
+        (301, {"tolerance_seconds": 600}, True),
+        (11, {"tolerance_seconds": 10}, False),
+        (0, {"tolerance_seconds": float("nan")}, False),
+        (0, {"tolerance_seconds": float("inf")}, False),
+        (0, {"tolerance_seconds": float("-inf")}, False),
+        (0, {"tolerance_seconds": -1}, False),
+    ],
+)
+def test_webhook_timestamp_tolerance(
+    monkeypatch: pytest.MonkeyPatch, offset: int, options: dict[str, float], expected: bool
+) -> None:
+    monkeypatch.setattr("entreprise_dev.webhooks.time.time", lambda: SIGNED_AT + offset)
+    assert verify_webhook_signature(SIGNED_BODY, SIGNATURE, "whsec_test", **options) is expected
+
+
+def test_webhook_empty_secret_is_refused() -> None:
+    with pytest.raises(ValueError):
+        verify_webhook_signature(SIGNED_BODY, SIGNATURE, "")
+
+
+def test_establishments_and_ip_coverage_are_typed() -> None:
+    page: EstablishmentsResponse = {
+        "data": {"siren": SIREN, "total": 226, "etablissements": [{"siret": SIRET, "siege": True}]},
+        "meta": {"source": "sirene_local", "page": 1, "per_page": 1},
+    }
+    ip: CompanyIp = {
+        **IP,
+        "coverage": {"marques": "loaded", "brevets": "partial", "dessins": "unavailable"},
+        "as_of": {"marques": "2026-12-01", "brevets": "2026-12-01", "dessins": None},
+    }
+    server = Server(reply(200, page), reply(200, {"data": ip, "meta": {}}))
+    with EntrepriseClient("ent_test", transport=httpx.MockTransport(server)) as client:
+        assert assert_type(client.establishments(SIREN, per_page=1), EstablishmentsResponse) == page
+        assert client.get_ip(SIREN)["data"] == ip
 
 
 def test_export_is_lazy_and_closes_early() -> None:
