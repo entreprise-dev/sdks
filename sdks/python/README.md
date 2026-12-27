@@ -157,7 +157,7 @@ print(won["total"], [contract.get("objet") for contract in won["items"]])
 | `get_contracts(siren)` | Public contracts won or awarded (DECP) |
 | `get_history(siren)` | Past SIRENE values and establishment successions |
 | `get_group(siren)` | Parents and consolidated subsidiaries (GLEIF level 2) |
-| `get_compliance(siren)` | Annuaire flags, FINESS, HATVP, CNIL DPO, JADE and KALI |
+| `get_compliance(siren)` | Annuaire flags, FINESS, HATVP, CNIL DPO, JADE, KALI and AMF/ACPR blacklist |
 | `get_ip(siren)` | INPI trademarks, patents and designs |
 
 `get_ip` also returns `coverage` and `as_of`, each with `marques`, `brevets` and `dessins`. `coverage` is `loaded` (every title known to INPI, possibly none), `partial` (some may be missing) or `unavailable`. `as_of` is the date each kind was last read from its source, or `None`. Both keys can be absent.

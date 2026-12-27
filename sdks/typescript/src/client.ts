@@ -160,7 +160,7 @@ export class EntrepriseClient {
     return this.#transport.json({ path: companyPath(siren, "/group"), query: options, idempotent: false });
   }
 
-  /** Annuaire flags, JADE, FINESS, HATVP, CNIL DPO and KALI. */
+  /** Annuaire flags, JADE, FINESS, HATVP, CNIL DPO, KALI and AMF/ACPR blacklist. */
   async getCompliance(siren: string, options: DatasetPageOptions = {}): Promise<LocalDataResponse<CompanyCompliance>> {
     return this.#transport.json({ path: companyPath(siren, "/compliance"), query: options, idempotent: false });
   }

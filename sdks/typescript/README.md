@@ -131,7 +131,7 @@ console.log(data.titulaire.total, data.titulaire.items[0]?.acheteur?.nom);
 | `getContracts(siren)` | Public contracts won or awarded (DECP) |
 | `getHistory(siren)` | Past SIRENE values and establishment successions |
 | `getGroup(siren)` | Parents and consolidated subsidiaries (GLEIF level 2) |
-| `getCompliance(siren)` | Annuaire flags, FINESS, HATVP, CNIL DPO, JADE and KALI |
+| `getCompliance(siren)` | Annuaire flags, FINESS, HATVP, CNIL DPO, JADE, KALI and AMF/ACPR blacklist |
 | `getIp(siren)` | INPI trademarks, patents and designs |
 
 `getIp` also returns `coverage` and `as_of`, each with `marques`, `brevets` and `dessins`. `coverage` is `loaded` (every title known to INPI, possibly none), `partial` (some may be missing) or `unavailable`. `as_of` is the date each kind was last read from its source, or `null`. Both keys can be absent.

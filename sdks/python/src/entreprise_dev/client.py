@@ -162,7 +162,7 @@ class EntrepriseClient:
         return self._transport.json(_routes.group(siren, page, per_page))
 
     def get_compliance(self, siren: str, *, page: int = 1, per_page: int = 20) -> LocalDataResponse[CompanyCompliance]:
-        """Annuaire flags, JADE, FINESS, HATVP, CNIL DPO and KALI."""
+        """Annuaire flags, JADE, FINESS, HATVP, CNIL DPO, KALI and AMF/ACPR blacklist."""
         return self._transport.json(_routes.compliance(siren, page, per_page))
 
     def get_ip(self, siren: str, *, page: int = 1, per_page: int = 20) -> LocalDataResponse[CompanyIp]:
@@ -339,7 +339,7 @@ class AsyncEntrepriseClient:
     async def get_compliance(
         self, siren: str, *, page: int = 1, per_page: int = 20
     ) -> LocalDataResponse[CompanyCompliance]:
-        """Annuaire flags, JADE, FINESS, HATVP, CNIL DPO and KALI."""
+        """Annuaire flags, JADE, FINESS, HATVP, CNIL DPO, KALI and AMF/ACPR blacklist."""
         return await self._transport.json(_routes.compliance(siren, page, per_page))
 
     async def get_ip(self, siren: str, *, page: int = 1, per_page: int = 20) -> LocalDataResponse[CompanyIp]:

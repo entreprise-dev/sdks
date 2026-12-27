@@ -43,6 +43,7 @@ from entreprise_dev import (
 from entreprise_dev.types import (
     AdministrativeDecision,
     AlertEventType,
+    BlacklistEntry,
     CollectiveAgreement,
     CompanySignals,
     ContractParty,
@@ -1143,6 +1144,7 @@ def test_local_dataset_meta_and_nullability() -> None:
         GroupException: {"parent", "motif"},
         HealthEntity: {"finess_juridique", "etablissements"},
         AdministrativeDecision: {"id", "correspondance"},
+        BlacklistEntry: {"nom", "usurpation", "correspondance"},
         CollectiveAgreement: {"idcc"},
         TitleHolder: {"siren", "nom"},
         ContractParty: set(),

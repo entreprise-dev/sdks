@@ -1209,6 +1209,18 @@ export interface AdministrativeDecision {
   correspondance: "nom";
 }
 
+/**
+ * One entry of the AMF and ACPR blacklist, matched by company name: check for namesakes.
+ * `usurpation`: the entry impersonates a legitimate company, which is then the victim.
+ */
+export interface BlacklistEntry {
+  nom: string;
+  categorie?: string;
+  date_inscription?: string;
+  usurpation: boolean;
+  correspondance: "nom";
+}
+
 /** One KALI agreement. */
 export interface CollectiveAgreement {
   id?: string;
@@ -1278,6 +1290,7 @@ export interface CompanyCompliance {
   hatvp: DatasetSection<LobbyingRegistration>;
   cnil_dpo: DatasetSection<DpoDesignation>;
   jade: DatasetSection<AdministrativeDecision>;
+  amf_acpr_blacklist?: DatasetSection<BlacklistEntry>;
   conventions_collectives: CollectiveAgreement[];
 }
 

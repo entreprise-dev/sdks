@@ -1136,6 +1136,19 @@ class AdministrativeDecision(TypedDict, total=False):
     correspondance: Required[Literal["nom"]]
 
 
+class BlacklistEntry(TypedDict, total=False):
+    """One entry of the AMF and ACPR blacklist, matched by company name: check for namesakes.
+
+    `usurpation`: the entry impersonates a legitimate company, which is then the victim.
+    """
+
+    nom: Required[str]
+    categorie: str
+    date_inscription: str
+    usurpation: Required[bool]
+    correspondance: Required[Literal["nom"]]
+
+
 class CollectiveAgreement(TypedDict, total=False):
     """One KALI agreement."""
 
@@ -1206,6 +1219,7 @@ class CompanyCompliance(TypedDict):
     hatvp: DatasetSection[LobbyingRegistration]
     cnil_dpo: DatasetSection[DpoDesignation]
     jade: DatasetSection[AdministrativeDecision]
+    amf_acpr_blacklist: NotRequired[DatasetSection[BlacklistEntry]]
     conventions_collectives: list[CollectiveAgreement]
 
 
