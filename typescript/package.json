@@ -1,0 +1,35 @@
+{
+  "name": "@entreprise-dev/sdk",
+  "version": "0.1.4",
+  "description": "Official TypeScript SDK for Entreprise.dev, the French company data API (SIREN, SIRET, INPI, BODACC)",
+  "license": "MIT",
+  "author": "Entreprise.dev (https://entreprise.dev)",
+  "homepage": "https://entreprise.dev",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/entreprise-dev/sdks.git",
+    "directory": "sdks/typescript"
+  },
+  "bugs": { "url": "https://github.com/entreprise-dev/sdks/issues" },
+  "keywords": ["siren", "siret", "sirene", "insee", "inpi", "bodacc", "judilibre", "pappers", "kyb", "company-data", "france", "sdk"],
+  "type": "module",
+  "sideEffects": false,
+  "engines": { "node": ">=20" },
+  "files": ["dist", "README.md", "LICENSE"],
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": { "types": "./dist/index.d.ts", "import": "./dist/index.js", "module-sync": "./dist/index.js" }
+  },
+  "publishConfig": { "access": "public" },
+  "scripts": {
+    "clean": "node -e \"fs.rmSync('dist', { recursive: true, force: true })\"",
+    "build": "npm run clean && tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "test": "npm run typecheck && node --experimental-strip-types --test test/*.test.ts",
+    "prepack": "npm run build"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "typescript": "^5.9.0"
+  }
+}
